@@ -1,0 +1,138 @@
+"""YAML config dosyasini pydantic v2 modelleriyle yukleyip dogrular.
+
+Sema CLAUDE.md Bolum 8'deki ornekle eslesir. Esik, sure ve bolge degerleri
+burada tanimlanir; kodun baska hicbir yerinde sabit sayi olmamalidir.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+class SourceConfig(BaseModel):
+    id: str
+    uri: str | int
+    max_fps: float = Field(gt=0)
+
+
+class ModelConfig(BaseModel):
+    pose_weights: str
+    conf: float = Field(gt=0, le=1)
+    device: Literal["auto", "cpu", "cuda"] = "auto"
+
+
+class ZoneConfig(BaseModel):
+    name: str
+    camera_id: str
+    polygon: list[tuple[float, float]] = Field(min_length=3)
+    active_hours: str = "always"
+
+
+class ScheduleWindowConfig(BaseModel):
+    weekdays: str
+
+
+class ScheduleConfig(BaseModel):
+    school_hours: ScheduleWindowConfig
+
+
+class FallDetectorConfig(BaseModel):
+    torso_angle_deg: float
+    aspect_ratio: float
+    hip_drop_speed: float
+    immobile_seconds: float = Field(gt=0)
+
+
+class FightDetectorConfig(BaseModel):
+    proximity: float = Field(gt=0)
+    wrist_speed: float = Field(gt=0)
+    min_duration_s: float = Field(gt=0)
+    window_s: float = Field(gt=0)
+
+
+class CrowdDetectorConfig(BaseModel):
+    min_people: int = Field(gt=0)
+    radius: float = Field(gt=0)
+    rise_window_s: float = Field(gt=0)
+
+
+class IntrusionDetectorConfig(BaseModel):
+    min_dwell_s: float = Field(gt=0)
+
+
+class DetectorsConfig(BaseModel):
+    fall: FallDetectorConfig
+    fight: FightDetectorConfig
+    crowd: CrowdDetectorConfig
+    intrusion: IntrusionDetectorConfig
+
+
+class AlertsConfig(BaseModel):
+    confirm_k: int = Field(gt=0)
+    confirm_n: int = Field(gt=0)
+    cooldown_s: float = Field(ge=0)
+    timeout_min: float = Field(gt=0)
+
+    @field_validator("confirm_n")
+    @classmethod
+    def _k_not_greater_than_n(cls, v: int, info) -> int:
+        k = info.data.get("confirm_k")
+        if k is not None and k > v:
+            raise ValueError("alerts.confirm_k, alerts.confirm_n'den buyuk olamaz")
+        return v
+
+
+class PrivacyConfig(BaseModel):
+    blur_strength: int = Field(gt=0)
+    save_clips: bool = False
+
+
+class RetentionConfig(BaseModel):
+    # None = kalici sakla, otomatik silme yok.
+    days: int | None = Field(default=None, ge=0)
+
+
+class SafeSchoolConfig(BaseModel):
+    sources: list[SourceConfig] = Field(min_length=1)
+    model: ModelConfig
+    zones: list[ZoneConfig] = Field(default_factory=list)
+    schedule: ScheduleConfig
+    detectors: DetectorsConfig
+    alerts: AlertsConfig
+    privacy: PrivacyConfig
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
+
+    @field_validator("zones")
+    @classmethod
+    def _zones_reference_known_sources(cls, zones: list[ZoneConfig], info) -> list[ZoneConfig]:
+        sources: list[SourceConfig] = info.data.get("sources") or []
+        known_ids = {source.id for source in sources}
+        for zone in zones:
+            if zone.camera_id not in known_ids:
+                raise ValueError(
+                    f"zones.{zone.name}.camera_id tanimsiz bir kaynaga isaret ediyor: "
+                    f"'{zone.camera_id}'"
+                )
+        return zones
+
+
+def load_config(path: str | Path) -> SafeSchoolConfig:
+    """Config YAML dosyasini okur ve dogrular; hata durumunda acik mesaj verir."""
+    config_path = Path(path)
+    if not config_path.exists():
+        raise FileNotFoundError(f"Config dosyasi bulunamadi: {config_path}")
+
+    with config_path.open("r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    if not isinstance(raw, dict):
+        raise ValueError(f"Config dosyasi bos veya gecersiz: {config_path}")
+
+    try:
+        return SafeSchoolConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise ValueError(f"Config dogrulama hatasi ({config_path}):\n{exc}") from exc

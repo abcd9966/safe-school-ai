@@ -1,0 +1,55 @@
+# SAFE SCHOOL AI - varsayilan config (CLAUDE.md Bolum 8)
+# Sayisal esikler, bolgeler ve sure degerleri burada tutulur; koda gomulmez.
+
+sources:
+  - id: bahce_1
+    uri: 0 # webcam index, dosya yolu veya rtsp://...
+    max_fps: 15
+
+model:
+  pose_weights: yolo11n-pose.pt
+  conf: 0.4
+  device: auto # auto | cpu | cuda
+
+zones:
+  - name: cati_merdiveni
+    camera_id: bahce_1
+    polygon: [[0.1, 0.2], [0.3, 0.2], [0.3, 0.5], [0.1, 0.5]] # normalize koordinatlar
+    active_hours: "always"
+
+schedule:
+  school_hours:
+    weekdays: "08:00-17:00"
+
+detectors:
+  fall:
+    torso_angle_deg: 60
+    aspect_ratio: 1.0
+    hip_drop_speed: 1.2
+    immobile_seconds: 10
+  fight:
+    proximity: 0.8
+    wrist_speed: 2.5
+    min_duration_s: 1.5
+    window_s: 3.0
+  crowd:
+    min_people: 8
+    radius: 1.5
+    rise_window_s: 10
+  intrusion:
+    min_dwell_s: 2.0
+
+alerts:
+  confirm_k: 3
+  confirm_n: 5
+  cooldown_s: 30
+  timeout_min: 15
+
+privacy:
+  blur_strength: 35
+  save_clips: false
+
+retention:
+  # null = kalici sakla, otomatik silme yok (CLAUDE.md Bolum 3, madde 4).
+  # Bir tam sayi verilirse o kadar gun sonra otomatik silme devreye girer.
+  days: null
