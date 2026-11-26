@@ -13,12 +13,14 @@ python -m venv .venv
 pip install -e .[dev]
 ```
 
-Görüntü işleme (`ultralytics`, `torch`, `opencv-python`), API (`fastapi`, `uvicorn`),
+Görüntü işleme (`opencv-python`, `ultralytics`, `torch`), API (`fastapi`, `uvicorn`),
 panel (`streamlit`) ve depolama (`sqlalchemy`) bağımlılıkları ayrı `extras` olarak
 tutulur; ilgili faz başladığında kurulur:
 
 ```bash
-pip install -e .[vision]      # Faz 2+
+pip install -e .[capture]     # Faz 1+ (video okuma: opencv, numpy)
+pip install -e .[pose]        # Faz 2+ (YOLO-Pose: ultralytics, torch)
+pip install -e .[vision]      # capture + pose
 pip install -e .[api]         # Faz 6+
 pip install -e .[dashboard]   # Faz 7+
 pip install -e .[storage]     # Faz 5+

@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import time
+
+import numpy as np
+import pytest
+
+from safeschool.ingest import video_source as vs_module
+from safeschool.ingest.video_source import VideoSource
+
+
+class FakeCapture:
+    """cv2.VideoCapture'in test icin sahte, kontrol edilebilir karsiligi."""
+
+    def __init__(
+        self, read_results: list[tuple[bool, np.ndarray | None]], opened: bool = True
+    ) -> None:
+        self._read_results = iter(read_results)
+        self._opened = opened
+        self.released = False
+
+    def isOpened(self) -> bool:  # noqa: N802 - cv2 API ile uyum
+        return self._opened
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        try:
+            return next(self._read_results)
+        except StopIteration:
+            return False, None
+
+    def release(self) -> None:
+        self.released = True
+
+
+def _frame(value: int) -> np.ndarray:
+    return np.full((2, 2, 3), value, dtype=np.uint8)
+
+
+def test_rejects_non_positive_max_fps() -> None:
+    with pytest.raises(ValueError):
+        VideoSource("ornek.mp4", max_fps=0)
+
+
+def test_file_source_reads_frames_then_ends_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    capture = FakeCapture([(True, _frame(1)), (True, _frame(2)), (False, None)])
+    monkeypatch.setattr(vs_module.cv2, "VideoCapture", lambda uri: capture)
+
+    source = VideoSource("ornek.mp4", max_fps=1000)
+    source.start()
+    try:
+        first = source.read(timeout=2.0)
+        second = source.read(timeout=2.0)
+        assert first is not None
+        assert second is not None
+        assert first.index == 0
+        assert second.index == 1
+
+        deadline = time.monotonic() + 2.0
+        while not source.ended and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert source.ended
+    finally:
+        source.stop()
+
+    assert capture.released
+
+
+def test_max_fps_throttles_frame_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    results = [(True, _frame(i)) for i in range(5)] + [(False, None)]
+    capture = FakeCapture(results)
+    monkeypatch.setattr(vs_module.cv2, "VideoCapture", lambda uri: capture)
+
+    source = VideoSource("ornek.mp4", max_fps=20)  # ~0.05s araliik hedeflenir
+    source.start()
+    try:
+        first = source.read(timeout=2.0)
+        second = source.read(timeout=2.0)
+        assert first is not None
+        assert second is not None
+        assert second.timestamp - first.timestamp >= 0.03
+    finally:
+        source.stop()
+
+
+def test_live_source_reconnects_after_read_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vs_module, "_RECONNECT_DELAYS_S", (0.01,))
+
+    first_capture = FakeCapture([(False, None)])
+    second_capture = FakeCapture([(True, _frame(9)), (False, None)])
+    captures = iter([first_capture, second_capture])
+    monkeypatch.setattr(vs_module.cv2, "VideoCapture", lambda uri: next(captures))
+
+    source = VideoSource(0, max_fps=1000)  # int webcam index -> canli kaynak
+    source.start()
+    try:
+        frame = source.read(timeout=2.0)
+        assert frame is not None
+        assert frame.image[0, 0, 0] == 9
+    finally:
+        source.stop()
+
+    assert first_capture.released
+
+
+def test_double_start_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    capture = FakeCapture([(False, None)])
+    monkeypatch.setattr(vs_module.cv2, "VideoCapture", lambda uri: capture)
+
+    source = VideoSource("ornek.mp4", max_fps=1000)
+    source.start()
+    try:
+        with pytest.raises(RuntimeError):
+            source.start()
+    finally:
+        source.stop()

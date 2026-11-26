@@ -20,11 +20,16 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
 ]
-vision = [
-    "ultralytics>=8.3",
-    "torch>=2.2",
+capture = [
     "opencv-python>=4.9",
     "numpy>=1.26",
+]
+pose = [
+    "ultralytics>=8.3",
+    "torch>=2.2",
+]
+vision = [
+    "safeschool[capture,pose]",
 ]
 api = [
     "fastapi>=0.110",
