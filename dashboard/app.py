@@ -10,6 +10,7 @@ Sayfalar: Canli, Olaylar, Metrikler, Ayarlar.
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime
 from typing import Any
@@ -40,8 +41,10 @@ EMERGENCY_CHECKLIST = (
 
 
 def _ensure_session_defaults() -> None:
-    st.session_state.setdefault("api_url", "http://localhost:8000")
-    st.session_state.setdefault("api_key", "")
+    st.session_state.setdefault(
+        "api_url", os.environ.get("SAFESCHOOL_API_URL", "http://localhost:8000")
+    )
+    st.session_state.setdefault("api_key", os.environ.get("SAFESCHOOL_API_KEY", ""))
     st.session_state.setdefault("just_confirmed_critical", None)
 
 

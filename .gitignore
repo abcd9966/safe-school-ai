@@ -17,3 +17,6 @@ outputs/
 *.pt
 *.onnx
 *.log
+
+# Yerel arac ayarlari
+.claude/

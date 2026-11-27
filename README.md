@@ -1,9 +1,12 @@
 # SAFE SCHOOL AI
 
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
-prototipi. Mimari, kapsam ve değiştirilemez gizlilik kuralları için `CLAUDE.md`'ye bakın.
+prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> Durum: Faz 0 — proje iskeleti.
+> **Durum:** Faz 0–9 tamamlandı (iskelet, video okuma, poz/takip, zaman analizi +
+> dedektörler, alarm yöneticisi, depolama, FastAPI, Streamlit paneli, değerlendirme,
+> performans/dokümantasyon). Silah tespiti (`WEAPON`) ve Bölüm 12.1'deki ek olaylar
+> (`VEHICLE`, `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
 
 ## Kurulum
 
@@ -13,26 +16,95 @@ python -m venv .venv
 pip install -e .[dev]
 ```
 
-Görüntü işleme (`opencv-python`, `ultralytics`, `torch`), API (`fastapi`, `uvicorn`),
-panel (`streamlit`) ve depolama (`sqlalchemy`) bağımlılıkları ayrı `extras` olarak
-tutulur; ilgili faz başladığında kurulur:
+Ağır bağımlılıklar (`opencv-python`, `ultralytics`, `torch`, `fastapi`, `streamlit`,
+`sqlalchemy`) ayrı `extras` olarak tutulur; ihtiyacınıza göre kurun:
 
 ```bash
-pip install -e .[capture]     # Faz 1+ (video okuma: opencv, numpy)
-pip install -e .[pose]        # Faz 2+ (YOLO-Pose: ultralytics, torch)
+pip install -e .[capture]     # video okuma: opencv, numpy
+pip install -e .[pose]        # YOLO-Pose: ultralytics, torch
 pip install -e .[vision]      # capture + pose
-pip install -e .[api]         # Faz 6+
-pip install -e .[dashboard]   # Faz 7+
-pip install -e .[storage]     # Faz 5+
+pip install -e .[api]         # FastAPI + uvicorn + websockets
+pip install -e .[dashboard]   # Streamlit paneli
+pip install -e .[storage]     # SQLAlchemy
+pip install -e .[onnx]        # ONNX dışa aktarma (Edge AI hazırlığı)
 pip install -e .[full]        # tümü birden
 ```
 
+İlk çalıştırmada `yolo11n-pose.pt` ağırlığı, internet varsa Ultralytics tarafından
+otomatik indirilir (`CLAUDE.md`: sistem internetsiz çalışabilmeli, ama ağırlıklar
+önceden indirilmiş olmalı).
+
 ## Çalıştırma
 
+### Video okuma + poz/takip (debug, depolama olmadan)
+
 ```bash
-python -m safeschool --help
-python -m safeschool --config configs/default.yaml
+python scripts/run_pipeline.py --source data/samples/ornek.mp4 --show
+python scripts/run_pipeline.py --source 0 --show                 # webcam
 ```
+
+### Tam pipeline (poz/takip + dedektörler + alarm + SQLite kaydı)
+
+```bash
+python scripts/run_pipeline.py --source <video_veya_kamera> --db events.db
+```
+
+Olaylar `events.db`'ye, ham (bulanıklaştırılmamış — bkz. Gizlilik bölümü) kare
+görüntüleri `data/events/` altına kaydedilir.
+
+### API ve panel
+
+```bash
+uvicorn safeschool.api.main:app_factory --factory --reload   # SAFESCHOOL_DB ortam değişkenini okur
+streamlit run dashboard/app.py
+```
+
+Panelin sol kenar çubuğundan API adresi ve API anahtarını girin. API anahtarı,
+`users` tablosuna `safeschool.api.auth.hash_api_key` ile hash'lenmiş olarak elle
+eklenir (bu fazda bir kullanıcı-yönetim arayüzü yoktur):
+
+```python
+from safeschool.api.auth import hash_api_key
+from safeschool.storage.db import create_session_factory
+from safeschool.storage.repository import Repository
+
+repo = Repository(create_session_factory("events.db"))
+repo.create_user("operator1", role="operator", api_key_hash=hash_api_key("gizli-anahtar"))
+```
+
+### Docker ile
+
+```bash
+docker compose up api dashboard              # API (8000) + panel (8501)
+docker compose --profile pipeline up pipeline  # + kamera/video pipeline'ı
+```
+
+> Not: Bu Dockerfile/docker-compose.yml yazıldı ve YAML olarak doğrulandı, ancak
+> geliştirme ortamında Docker kurulu olmadığından gerçek bir `docker build`/`up` ile
+> denenmedi. Çalıştırmadan önce kendi ortamınızda bir deneme yapın.
+
+### Değerlendirme
+
+```bash
+python scripts/evaluate.py --labels data/labels --config configs/default.yaml
+python scripts/evaluate.py --labels data/labels --sweep-param detectors.fall.hip_drop_speed \
+    --sweep-values 0.8,1.2,2.0
+```
+
+Etiket formatı (`data/labels/*.csv`): `video,event_type,start_s,end_s`. Rapor
+`outputs/eval_report.md`'ye, `CLAUDE.md` Bölüm 9 hedef tablosuyla karşılaştırmalı
+olarak yazılır.
+
+### Performans profili ve ONNX dışa aktarma
+
+```bash
+python scripts/profile_pipeline.py --source data/samples/ornek.mp4 --max-frames 150
+python scripts/export_onnx.py --weights yolo11n-pose.pt
+```
+
+Profil çıktısı `outputs/profile_report.md` (özet) ve `outputs/profile_report.txt`
+(ham `cProfile` dökümü) olarak yazılır. ONNX dışa aktarma Edge AI hazırlığıdır;
+TensorRT dönüşümü bu fazda yapılmaz (`CLAUDE.md` Bölüm 12.3).
 
 ## Test ve lint
 
@@ -49,8 +121,22 @@ ile doğrulanır.
 
 ## Gizlilik
 
-Bu proje gerçek öğrenci görüntüsü kullanmaz, kimlik/yüz tanıma yapmaz ve otomatik acil
-durum araması yapmaz. Ayrıntılar için `CLAUDE.md` Bölüm 3.
+- Gerçek öğrenci görüntüsü kullanılmaz; prototip sentetik keypoint dizileri ve izinli
+  gönüllü/aktör çekimleriyle test edilir.
+- Kimlik/yüz tanıma yapılmaz; track ID'ler ByteTrack'in bellek-içi, oturum süresince
+  geçerli kimlikleridir.
+- Sistem hiçbir olayı kendi başına "Doğrulandı" yapamaz; KRİTİK bir olay operatör
+  tarafından doğrulandığında sistem **kendisi aramaz**, panelde bilgilendirme amaçlı bir
+  acil durum kontrol listesi (112, lockdown, müdür bilgilendirme) gösterilir.
+- Olay görüntüleme, durum değiştirme ve dışa aktarma işlemleri `audit_log` tablosuna
+  yazılır.
+- **Saklama ve anonimleştirme:** `CLAUDE.md` Bölüm 3'ün güncel hali ve proje kararı
+  doğrultusunda, olay görselleri **varsayılan olarak kalıcı saklanır**
+  (`retention.days: null`) ve **bulanıklaştırma uygulanmaz** — snapshot'lar ham
+  kaydedilir. `retention.days`'e bir tam sayı verilirse `privacy/retention.py` o
+  günden eski görselleri siler (olay meta verisi kalır). Bu, erken prototip
+  aşamasındaki bilinçli bir tercihtir; gerçek bir sahada (gerçek öğrencilerin
+  bulunduğu bir ortamda) kullanılmadan önce yeniden değerlendirilmelidir.
 
 ## Lisans notu
 
@@ -60,5 +146,22 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 ## Bilinen sınırlamalar
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
-- Silah tespiti (`WEAPON`) henüz yoktur, Faz 10'da eklenecektir.
-- Değerlendirme script'i (`scripts/evaluate.py`) Faz 8'de gelecektir.
+- Silah tespiti (`WEAPON`, `CLAUDE.md` Bölüm 2.1) ve Bölüm 12.1'deki ek olaylar
+  (`VEHICLE`, `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+- Panelin "Canlı" sayfası gerçek zamanlı video akışı göstermez; API→SQLite üzerinden
+  en güncel olayları okur. Gerçek kamera önizlemesi için `scripts/run_pipeline.py --show`
+  kullanılır.
+- `/ws/alerts` WebSocket'i push-tabanlı bir mesaj kuyruğu değil, SQLite'i ~1 saniye
+  aralıkla yoklayan basit bir prototip çözümüdür.
+- ByteTrack kişi yeniden tanıma (re-ID) yapmaz: biri kareden birkaç saniyeden uzun
+  süre tamamen kaybolup geri girerse yeni bir track ID alır (bu kasıtlıdır, bkz.
+  `CLAUDE.md` kapsam dışı maddeleri).
+- Değerlendirme (`scripts/evaluate.py`) şu ana kadar yalnızca sentetik keypoint
+  dizileriyle ve gerçek insan içermeyen sentetik videolarla doğrulandı; gerçek,
+  etiketlenmiş düşme/kavga videolarıyla ölçülmüş bir precision/recall raporu yoktur.
+- ONNX dışa aktarma mevcuttur ama pipeline hâlâ PyTorch üzerinden çalışır; ONNX
+  Runtime ile çıkarım entegrasyonu yapılmadı.
+- CPU'da (dizüstü, nano model) ölçülen FPS çözünürlüğe göre değişir; 320×240'ta
+  ısındıktan sonra ~15 FPS, `cProfile` altında (ek yük nedeniyle) ~9-10 FPS ölçülmüştür.
+- Dockerfile/docker-compose.yml yazıldı ve YAML olarak doğrulandı ama gerçek bir
+  `docker build` ile denenmedi (geliştirme ortamında Docker yok).

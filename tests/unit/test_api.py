@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from safeschool.alerts.models import Event, EventStatus, EventType, Severity
 from safeschool.api.auth import hash_api_key
-from safeschool.api.main import create_app
+from safeschool.api.main import app_factory, create_app
 from safeschool.storage.repository import Repository
 
 OPERATOR_KEY = "test-operator-key"
@@ -183,3 +183,25 @@ def test_ws_alerts_streams_new_event(client: TestClient) -> None:
         repository.create_event(_event(), snapshot_path=None, created_at=100.0)
         message = websocket.receive_json()
         assert message["event_type"] == "FALL"
+
+
+def test_app_factory_reads_db_path_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "env.db"
+    monkeypatch.setenv("SAFESCHOOL_DB", str(db_path))
+
+    app = app_factory()
+
+    assert isinstance(app.state.repository, Repository)
+    app.state.repository.create_user("x", role="operator", api_key_hash="h")
+    assert db_path.exists()
+
+
+def test_app_factory_defaults_when_env_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SAFESCHOOL_DB", raising=False)
+    monkeypatch.chdir(tmp_path)  # varsayilan "safeschool.db" proje kokunu kirletmesin
+    app = app_factory()
+    assert isinstance(app.state.repository, Repository)

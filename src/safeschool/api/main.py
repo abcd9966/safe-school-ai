@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import FastAPI
 
 from safeschool.api.routes import events as events_routes
@@ -25,3 +27,10 @@ def create_app(db_path: str) -> FastAPI:
     app.include_router(events_routes.router)
     app.include_router(ws_routes.router)
     return app
+
+
+def app_factory() -> FastAPI:
+    """`uvicorn safeschool.api.main:app_factory --factory` icin sifir
+    argumanli fabrika; veritabani yolunu `SAFESCHOOL_DB` ortam
+    degiskeninden okur (Docker Compose icin)."""
+    return create_app(os.environ.get("SAFESCHOOL_DB", "safeschool.db"))
