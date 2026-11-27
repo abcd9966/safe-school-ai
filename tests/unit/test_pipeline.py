@@ -97,6 +97,17 @@ def test_pipeline_writes_fall_and_immobile_events_to_db(tmp_path: Path) -> None:
     assert len(stored) == len(new_events)
 
 
+def test_pipeline_tracks_frame_timing_and_count(tmp_path: Path) -> None:
+    observations = _fall_observations()
+    pipeline = _build_pipeline(tmp_path, observations)
+
+    pipeline.run()
+
+    assert pipeline.frames_processed == len(observations)
+    assert pipeline.first_frame_timestamp == observations[0].timestamp
+    assert pipeline.last_frame_timestamp == observations[-1].timestamp
+
+
 def test_pipeline_saves_raw_snapshot_for_each_event(tmp_path: Path) -> None:
     pipeline = _build_pipeline(tmp_path, _fall_observations())
 

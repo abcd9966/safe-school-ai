@@ -120,9 +120,25 @@ class Pipeline:
         self._snapshot_dir = snapshot_dir
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
 
+        self._first_frame_timestamp: float | None = None
+        self._last_frame_timestamp: float | None = None
+        self._frames_processed = 0
+
     @property
     def repository(self) -> Repository:
         return self._repository
+
+    @property
+    def first_frame_timestamp(self) -> float | None:
+        return self._first_frame_timestamp
+
+    @property
+    def last_frame_timestamp(self) -> float | None:
+        return self._last_frame_timestamp
+
+    @property
+    def frames_processed(self) -> int:
+        return self._frames_processed
 
     @classmethod
     def from_config(
@@ -170,6 +186,11 @@ class Pipeline:
         return all_new_events
 
     def process_frame(self, frame: Frame) -> list[Event]:
+        if self._first_frame_timestamp is None:
+            self._first_frame_timestamp = frame.timestamp
+        self._last_frame_timestamp = frame.timestamp
+        self._frames_processed += 1
+
         observations = self._tracker.track(frame.image, frame.timestamp, frame.index)
         self._track_buffer.update(observations, now=frame.timestamp)
 

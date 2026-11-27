@@ -16,3 +16,4 @@ outputs/
 *.db
 *.pt
 *.onnx
+*.log
