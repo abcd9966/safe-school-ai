@@ -1,0 +1,203 @@
+"""Faz 1-5'i uctan uca baglayan orkestrator.
+
+video okuma -> poz/takip -> zaman analizi/dedektorler -> alarm yoneticisi
+-> kayit. Kullanicinin acik talimatiyla bu prototipte anonimlestirme
+yapilmaz; snapshot'lar ham kaydedilir (CLAUDE.md Bolum 3 madde 4: olay
+goruntuleri varsayilan olarak kalici saklanir).
+
+Gercek alt bilesenler `Pipeline.from_config` ile kurulur. `Pipeline`'in
+kendisi somut siniflara (VideoSource, PoseTracker) degil, asagidaki dar
+Protocol'lere baglidir; boylece testlerde gercek model/kamera olmadan
+sahte nesnelerle calisabilir.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Protocol
+
+import cv2
+import numpy as np
+
+from safeschool.alerts.manager import AlertManager
+from safeschool.alerts.models import Event
+from safeschool.analysis.detectors.base import BaseDetector
+from safeschool.analysis.detectors.crowd import CrowdDetector
+from safeschool.analysis.detectors.fall import FallDetector
+from safeschool.analysis.detectors.fight import FightDetector
+from safeschool.analysis.detectors.intrusion import IntrusionDetector
+from safeschool.analysis.track_buffer import TrackBuffer
+from safeschool.config import SafeSchoolConfig, SourceConfig
+from safeschool.ingest.video_source import Frame, VideoSource
+from safeschool.storage.db import create_session_factory
+from safeschool.storage.repository import Repository
+from safeschool.vision.pose_detector import PersonObservation
+from safeschool.vision.tracker import PoseTracker
+
+logger = logging.getLogger(__name__)
+
+
+class VideoSourceProtocol(Protocol):
+    def start(self) -> None: ...
+    def stop(self) -> None: ...
+    def read(self, timeout: float = 1.0) -> Frame | None: ...
+    @property
+    def ended(self) -> bool: ...
+
+
+class PoseTrackerProtocol(Protocol):
+    def track(
+        self, image: np.ndarray, timestamp: float, frame_index: int
+    ) -> list[PersonObservation]: ...
+
+
+def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
+    """Tum dedektorlerin en uzun geriye-bakis ihtiyacina gore pencereyi
+    hesaplar; sabit bir sure kodda gomulmez, config'ten turetilir."""
+    margin = 5.0
+    return max(
+        config.detectors.fall.immobile_seconds + margin,
+        config.detectors.intrusion.min_dwell_s + margin,
+        config.detectors.fight.window_s + margin,
+        config.detectors.crowd.rise_window_s + margin,
+    )
+
+
+def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetector]:
+    conf_th = config.model.keypoint_conf_threshold
+    zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
+    return [
+        IntrusionDetector(
+            zones=zones_for_camera,
+            min_dwell_s=config.detectors.intrusion.min_dwell_s,
+            keypoint_conf_threshold=conf_th,
+        ),
+        FallDetector(
+            torso_angle_deg=config.detectors.fall.torso_angle_deg,
+            aspect_ratio=config.detectors.fall.aspect_ratio,
+            hip_drop_speed=config.detectors.fall.hip_drop_speed,
+            immobile_seconds=config.detectors.fall.immobile_seconds,
+            keypoint_conf_threshold=conf_th,
+        ),
+        CrowdDetector(
+            min_people=config.detectors.crowd.min_people,
+            radius=config.detectors.crowd.radius,
+            rise_window_s=config.detectors.crowd.rise_window_s,
+            keypoint_conf_threshold=conf_th,
+        ),
+        FightDetector(
+            proximity=config.detectors.fight.proximity,
+            wrist_speed=config.detectors.fight.wrist_speed,
+            min_duration_s=config.detectors.fight.min_duration_s,
+            window_s=config.detectors.fight.window_s,
+            keypoint_conf_threshold=conf_th,
+        ),
+    ]
+
+
+class Pipeline:
+    def __init__(
+        self,
+        video_source: VideoSourceProtocol,
+        tracker: PoseTrackerProtocol,
+        track_buffer: TrackBuffer,
+        detectors: Sequence[BaseDetector],
+        alert_manager: AlertManager,
+        repository: Repository,
+        camera_id: str,
+        snapshot_dir: Path,
+    ) -> None:
+        self._video_source = video_source
+        self._tracker = tracker
+        self._track_buffer = track_buffer
+        self._detectors = list(detectors)
+        self._alert_manager = alert_manager
+        self._repository = repository
+        self._camera_id = camera_id
+        self._snapshot_dir = snapshot_dir
+        self._snapshot_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def repository(self) -> Repository:
+        return self._repository
+
+    @classmethod
+    def from_config(
+        cls,
+        config: SafeSchoolConfig,
+        source: SourceConfig,
+        db_path: str,
+        snapshot_dir: str,
+    ) -> Pipeline:
+        return cls(
+            video_source=VideoSource(source.uri, max_fps=source.max_fps),
+            tracker=PoseTracker(
+                weights=config.model.pose_weights,
+                conf=config.model.conf,
+                device=config.model.device,
+            ),
+            track_buffer=TrackBuffer(window_seconds=_track_buffer_window_seconds(config)),
+            detectors=build_detectors(config, source.id),
+            alert_manager=AlertManager(
+                confirm_k=config.alerts.confirm_k,
+                confirm_n=config.alerts.confirm_n,
+                cooldown_s=config.alerts.cooldown_s,
+                timeout_min=config.alerts.timeout_min,
+            ),
+            repository=Repository(create_session_factory(db_path)),
+            camera_id=source.id,
+            snapshot_dir=Path(snapshot_dir),
+        )
+
+    def run(self, max_frames: int | None = None) -> list[Event]:
+        self._video_source.start()
+        all_new_events: list[Event] = []
+        processed = 0
+        try:
+            while max_frames is None or processed < max_frames:
+                frame = self._video_source.read(timeout=0.3)
+                if frame is None:
+                    if self._video_source.ended:
+                        break
+                    continue
+                all_new_events.extend(self.process_frame(frame))
+                processed += 1
+        finally:
+            self._video_source.stop()
+        return all_new_events
+
+    def process_frame(self, frame: Frame) -> list[Event]:
+        observations = self._tracker.track(frame.image, frame.timestamp, frame.index)
+        self._track_buffer.update(observations, now=frame.timestamp)
+
+        candidates = []
+        for detector in self._detectors:
+            candidates.extend(
+                detector.evaluate(
+                    self._track_buffer.active_tracks(),
+                    camera_id=self._camera_id,
+                    now=frame.timestamp,
+                )
+            )
+
+        new_events = self._alert_manager.process(candidates, now=frame.timestamp)
+        for event in new_events:
+            snapshot_path = self._save_snapshot(frame.image, event)
+            self._repository.create_event(event, snapshot_path, created_at=time.time())
+            logger.info(
+                "Yeni olay: %s (kamera=%s, onem=%s, track=%s)",
+                event.event_type.value,
+                event.camera_id,
+                event.severity.value,
+                event.track_ids,
+            )
+        return new_events
+
+    def _save_snapshot(self, image: np.ndarray, event: Event) -> str:
+        filename = f"{event.id}_{event.event_type.value}.jpg"
+        path = self._snapshot_dir / filename
+        cv2.imwrite(str(path), image)
+        return str(path)

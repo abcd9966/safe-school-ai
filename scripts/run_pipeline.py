@@ -1,9 +1,12 @@
-"""Video kaynagini okuyup, istege bagli olarak poz tespiti + takip calistiran
-test scripti (Faz 1-2).
+"""Video kaynagini okuyan test/calistirma scripti.
 
-Ileride src/safeschool/pipeline.py tum fazlari (analysis, alerts, privacy,
-storage) birbirine baglayacak; bu script su an ingest ve vision katmanlarini
-tek basina dogrulamak icin var.
+Iki mod var:
+- Varsayilan (debug): poz tespiti + takip overlay'i (bbox, iskelet, track ID,
+  FPS); gercek depolama/alarm olmadan hizli gorsel dogrulama icin (Faz 1-2).
+- `--db` verildiginde: `safeschool.pipeline.Pipeline` ile tam uctan uca
+  calisir (poz/takip -> dedektorler -> alarm yoneticisi -> SQLite kaydi,
+  Faz 3-5). Olaylar veritabanina ve `--snapshot-dir`e (ham, anonimlestirilmemis
+  -- CLAUDE.md Bolum 3 madde 4 ile Faz 5 kararina gore) yazilir.
 """
 
 from __future__ import annotations
@@ -15,8 +18,10 @@ import time
 import cv2
 import numpy as np
 
+from safeschool.config import SourceConfig, load_config
 from safeschool.ingest.video_source import VideoSource
 from safeschool.logging_setup import setup_logging
+from safeschool.pipeline import Pipeline
 from safeschool.vision.pose_detector import SKELETON_EDGES, PersonObservation
 from safeschool.vision.tracker import PoseTracker
 
@@ -33,12 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="SAFE SCHOOL AI video + poz/takip test scripti")
     parser.add_argument(
         "--source",
-        required=True,
         type=_parse_source,
         help="Webcam index, video dosyasi yolu veya rtsp:// URI",
     )
     parser.add_argument("--max-fps", type=float, default=15.0)
-    parser.add_argument("--show", action="store_true", help="Ekranda goster")
+    parser.add_argument("--show", action="store_true", help="Ekranda goster (sadece debug modu)")
     parser.add_argument(
         "--no-pose", action="store_true", help="Poz tespiti/takibi calistirma, sadece video oku"
     )
@@ -46,6 +50,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--conf", type=float, default=0.4)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--log-level", default="INFO")
+
+    parser.add_argument(
+        "--db",
+        default=None,
+        help=(
+            "Verilirse tam pipeline (dedektorler + alarm + kayit) calisir; "
+            "olaylar bu SQLite dosyasina yazilir."
+        ),
+    )
+    parser.add_argument("--config", default="configs/default.yaml", help="--db modu icin config")
+    parser.add_argument(
+        "--snapshot-dir", default="data/events", help="--db modu icin olay goruntuleri klasoru"
+    )
+    parser.add_argument(
+        "--camera",
+        default=None,
+        help=(
+            "--db modu icin config'teki hangi kamera/esik/bolge ayari "
+            "kullanilsin (varsayilan: ilk kaynak)"
+        ),
+    )
     return parser
 
 
@@ -78,9 +103,9 @@ def _draw_overlay(
     return image
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    setup_logging(args.log_level)
+def _run_debug_overlay(args: argparse.Namespace) -> int:
+    if args.source is None:
+        raise SystemExit("--source gereklidir (debug modu, --db verilmedi)")
 
     source = VideoSource(args.source, max_fps=args.max_fps)
     source.start()
@@ -131,6 +156,53 @@ def main(argv: list[str] | None = None) -> int:
 
     logger.info("Toplam %d kare okundu, ortalama FPS: %.1f", frame_count, measured_fps)
     return 0
+
+
+def _run_full_pipeline(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    if not config.sources:
+        raise SystemExit(f"{args.config} icinde hic kaynak tanimli degil")
+
+    base_source = next(
+        (s for s in config.sources if s.id == args.camera), config.sources[0]
+    )
+    source = SourceConfig(
+        id=base_source.id,
+        uri=args.source if args.source is not None else base_source.uri,
+        max_fps=args.max_fps,
+    )
+
+    pipeline = Pipeline.from_config(
+        config=config, source=source, db_path=args.db, snapshot_dir=args.snapshot_dir
+    )
+
+    try:
+        new_events = pipeline.run()
+    except KeyboardInterrupt:
+        logger.info("Kullanici tarafindan durduruldu.")
+        return 0
+
+    logger.info("Toplam %d yeni olay olusturuldu.", len(new_events))
+    for event in new_events:
+        logger.info(
+            "- #%d %s (onem=%s, kamera=%s, track=%s, skor=%.2f)",
+            event.id,
+            event.event_type.value,
+            event.severity.value,
+            event.camera_id,
+            event.track_ids,
+            event.score,
+        )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    setup_logging(args.log_level)
+
+    if args.db is not None:
+        return _run_full_pipeline(args)
+    return _run_debug_overlay(args)
 
 
 if __name__ == "__main__":
