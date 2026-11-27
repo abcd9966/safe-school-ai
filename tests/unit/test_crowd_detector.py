@@ -38,6 +38,31 @@ def test_sudden_gathering_triggers_crowd() -> None:
     assert len(candidates[0].track_ids) == MIN_PEOPLE
 
 
+def test_crowd_candidate_repeats_across_ticks_then_stops() -> None:
+    """alerts/manager.py'nin (Faz 4) k-of-n dogrulamasi icin, aday tek bir
+    anlik 'darbe' degil, yukselis pencereden cikana kadar her degerlendirmede
+    tekrar uretilmeli."""
+    sequences = crowd_sequence(n_people=8, fps=15.0, scattered_s=3.0, gather_s=1.0)
+    tracks = _tracks_from(sequences)
+    end = max(obs_list[-1].timestamp for obs_list in sequences.values())
+
+    detector = CrowdDetector(
+        min_people=MIN_PEOPLE,
+        radius=RADIUS,
+        rise_window_s=2.0,
+        keypoint_conf_threshold=KEYPOINT_CONF_THRESHOLD,
+    )
+
+    just_after_rise = detector.evaluate(tracks, camera_id="bahce_1", now=end)
+    assert len(just_after_rise) == 1
+
+    still_within_window = detector.evaluate(tracks, camera_id="bahce_1", now=end + 1.0)
+    assert len(still_within_window) == 1
+
+    after_window_passed = detector.evaluate(tracks, camera_id="bahce_1", now=end + 3.0)
+    assert after_window_passed == []
+
+
 def test_scattered_people_never_trigger_crowd() -> None:
     sequences = scattered_sequence(n_people=8, fps=15.0, duration_s=4.0)
     tracks = _tracks_from(sequences)

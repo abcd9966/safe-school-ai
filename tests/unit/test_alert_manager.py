@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+import pytest
+
+from safeschool.alerts.manager import AlertManager, apply_transition
+from safeschool.alerts.models import EventCandidate, EventStatus, EventType, Severity
+
+CONFIRM_K = 3
+CONFIRM_N = 5
+COOLDOWN_S = 30.0
+TIMEOUT_MIN = 15.0
+
+
+def _candidate(
+    event_type: EventType = EventType.FALL,
+    camera_id: str = "bahce_1",
+    track_ids: tuple[int, ...] = (1,),
+    score: float = 1.0,
+) -> EventCandidate:
+    return EventCandidate(
+        event_type=event_type,
+        severity=Severity.WARNING,
+        score=score,
+        camera_id=camera_id,
+        track_ids=track_ids,
+        timestamp=0.0,
+    )
+
+
+def _make_manager(**overrides: float) -> AlertManager:
+    params = {
+        "confirm_k": CONFIRM_K,
+        "confirm_n": CONFIRM_N,
+        "cooldown_s": COOLDOWN_S,
+        "timeout_min": TIMEOUT_MIN,
+    }
+    params.update(overrides)
+    return AlertManager(**params)
+
+
+def test_rejects_invalid_config() -> None:
+    with pytest.raises(ValueError):
+        _make_manager(confirm_k=6)  # k > n
+    with pytest.raises(ValueError):
+        _make_manager(confirm_k=0)
+    with pytest.raises(ValueError):
+        _make_manager(cooldown_s=-1)
+    with pytest.raises(ValueError):
+        _make_manager(timeout_min=0)
+
+
+def test_single_tick_noise_does_not_create_event() -> None:
+    manager = _make_manager()
+    new_events = manager.process([_candidate()], now=0.0)
+    assert new_events == []
+
+
+def test_sustained_candidate_creates_event_after_k_ticks() -> None:
+    manager = _make_manager()
+    created: list = []
+    for tick in range(CONFIRM_K):
+        created = manager.process([_candidate()], now=float(tick))
+
+    assert len(created) == 1
+    event = created[0]
+    assert event.status == EventStatus.NEW
+    assert event.event_type == EventType.FALL
+    assert event.track_ids == (1,)
+
+
+def test_event_not_recreated_while_still_active() -> None:
+    manager = _make_manager()
+    for tick in range(CONFIRM_K):
+        manager.process([_candidate()], now=float(tick))
+
+    # Olay zaten acikken ayni key icin yeni aday gelmeye devam ediyor;
+    # tekrar bir Event olusturulmamali, sadece mevcutu guncellenmeli.
+    new_events = manager.process([_candidate(score=0.8)], now=float(CONFIRM_K))
+    assert new_events == []
+
+
+def test_cooldown_suppresses_new_event_for_brief_gap() -> None:
+    manager = _make_manager(cooldown_s=5.0)
+    for tick in range(CONFIRM_K):
+        manager.process([_candidate()], now=float(tick))
+
+    manager.process([], now=float(CONFIRM_K) + 1.0)  # kisa bir bosluk
+    new_events = manager.process([_candidate()], now=float(CONFIRM_K) + 2.0)
+    assert new_events == []  # hala cooldown icinde, ayni Event gecerli
+
+
+def test_new_event_after_cooldown_expires() -> None:
+    manager = _make_manager(cooldown_s=5.0)
+    first_batch: list = []
+    for tick in range(CONFIRM_K):
+        first_batch = manager.process([_candidate()], now=float(tick))
+    first_event = first_batch[0]
+
+    manager.process([], now=100.0)  # cooldown'u acikca asan bir bosluk
+
+    second_batch: list = []
+    for tick in range(CONFIRM_K):
+        second_batch = manager.process([_candidate()], now=200.0 + tick)
+
+    assert len(second_batch) == 1
+    assert second_batch[0].id != first_event.id
+
+
+def test_different_tracks_get_independent_events() -> None:
+    manager = _make_manager()
+    for tick in range(CONFIRM_K):
+        events_a = manager.process([_candidate(track_ids=(1,))], now=float(tick))
+        events_b = manager.process([_candidate(track_ids=(2,))], now=float(tick))
+
+    assert len(events_a) == 1
+    assert len(events_b) == 1
+    assert events_a[0].id != events_b[0].id
+
+
+def test_k_of_n_tolerates_occasional_misses() -> None:
+    """Pencerede k=3/n=5 -> ara sira kacan bir kare (gurultu) yine de
+    esigi gecebilmeli, surekli olmasi sart degil."""
+    manager = _make_manager()
+    present_pattern = [True, False, True, True, False]
+    all_created: list = []
+    for tick, present in enumerate(present_pattern):
+        candidates = [_candidate()] if present else []
+        all_created.extend(manager.process(candidates, now=float(tick)))
+
+    assert len(all_created) == 1  # 4. tick'te sum([T,F,T,T])=3 >= k=3
+
+
+def test_valid_transition_chain_to_confirmed() -> None:
+    manager = _make_manager()
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+
+    apply_transition(event, EventStatus.UNDER_REVIEW)
+    apply_transition(event, EventStatus.CONFIRMED)
+    assert event.status == EventStatus.CONFIRMED
+
+
+def test_valid_transition_chain_to_false_alarm() -> None:
+    manager = _make_manager()
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+
+    apply_transition(event, EventStatus.UNDER_REVIEW)
+    apply_transition(event, EventStatus.FALSE_ALARM)
+    assert event.status == EventStatus.FALSE_ALARM
+
+
+def test_invalid_transition_skipping_under_review_is_rejected() -> None:
+    manager = _make_manager()
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+
+    with pytest.raises(ValueError):
+        apply_transition(event, EventStatus.CONFIRMED)
+
+
+def test_invalid_transition_from_terminal_status_is_rejected() -> None:
+    manager = _make_manager()
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+    apply_transition(event, EventStatus.UNDER_REVIEW)
+    apply_transition(event, EventStatus.CONFIRMED)
+
+    with pytest.raises(ValueError):
+        apply_transition(event, EventStatus.UNDER_REVIEW)
+
+
+def test_check_timeouts_moves_unreviewed_event_to_timed_out() -> None:
+    manager = _make_manager(timeout_min=1.0)
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+
+    timed_out = manager.check_timeouts(now=event.started_at + 61.0)
+    assert timed_out == [event]
+    assert event.status == EventStatus.TIMED_OUT
+
+
+def test_check_timeouts_does_not_affect_reviewed_event() -> None:
+    manager = _make_manager(timeout_min=1.0)
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+    apply_transition(event, EventStatus.UNDER_REVIEW)
+
+    timed_out = manager.check_timeouts(now=event.started_at + 61.0)
+    assert timed_out == []
+    assert event.status == EventStatus.UNDER_REVIEW
+
+
+def test_get_event_returns_stored_event() -> None:
+    manager = _make_manager()
+    events: list = []
+    for tick in range(CONFIRM_K):
+        events = manager.process([_candidate()], now=float(tick))
+    event = events[0]
+
+    assert manager.get_event(event.id) is event
+    assert manager.get_event(999) is None

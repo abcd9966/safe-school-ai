@@ -1,10 +1,15 @@
 """Ani kalabalik toplanmasi (CROWD) tespiti.
 
 Kisiler arasi mesafe (bbox yuksekligine normalize, CLAUDE.md Bolum 8) ile
-"birlikte" sayilan kisiler bulunur (bagli bilesen / cluster). Bu kumenin
-buyuklugu `rise_window_s` icinde `min_people` esiginin altindan ustune
-ciktiginda CROWD uretilir; surekli buyuk kalabaliklar (artis olmadan)
-tekrar tetiklemez.
+"birlikte" sayilan kisiler bulunur (bagli bilesen / cluster). Su anki kume
+`min_people` esigini karsiliyor VE son `rise_window_s` icinde kume
+buyuklugunun esigin altinda oldugu bir an varsa (yani bu yakin zamanda
+olusmus bir kalabalik, surekli var olan bir kalabalik degil) aday uretilir.
+
+Bu aday, yukselis `rise_window_s` penceresinden cikana kadar HER
+degerlendirmede tekrar uretilir (tek seferlik bir "darbe" degil); zamansal
+dogrulama (k-of-n) ve tekrarlari bastirma (cooldown) alerts/manager.py'nin
+(Faz 4) sorumlulugundadir.
 """
 
 from __future__ import annotations
@@ -36,22 +41,38 @@ class CrowdDetector(BaseDetector):
         self, tracks: Mapping[int, TrackHistory], camera_id: str, now: float
     ) -> list[EventCandidate]:
         current_size, current_ids = self._largest_cluster_at(tracks, now)
-        past_size, _ = self._largest_cluster_at(tracks, now - self._rise_window_s)
+        if current_size < self._min_people:
+            return []
 
-        if past_size < self._min_people and current_size >= self._min_people:
-            score = current_size / self._min_people if self._min_people else 1.0
-            return [
-                EventCandidate(
-                    event_type=EventType.CROWD,
-                    severity=Severity.INFO,
-                    score=min(score, 1.0),
-                    camera_id=camera_id,
-                    track_ids=tuple(current_ids),
-                    timestamp=now,
-                    details={"people": current_size, "previous_people": past_size},
-                )
-            ]
-        return []
+        window_start = now - self._rise_window_s
+        min_size_in_window = self._min_cluster_size_in_window(tracks, window_start, now)
+        if min_size_in_window >= self._min_people:
+            return []  # surekli kalabalik: yakin zamanda bir yukselis yok
+
+        score = current_size / self._min_people if self._min_people else 1.0
+        return [
+            EventCandidate(
+                event_type=EventType.CROWD,
+                severity=Severity.INFO,
+                score=min(score, 1.0),
+                camera_id=camera_id,
+                track_ids=tuple(current_ids),
+                timestamp=now,
+                details={"people": current_size, "min_people_in_window": min_size_in_window},
+            )
+        ]
+
+    def _min_cluster_size_in_window(
+        self, tracks: Mapping[int, TrackHistory], window_start: float, now: float
+    ) -> int:
+        sample_times = {window_start, now}
+        for history in tracks.values():
+            for obs in history.observations:
+                if window_start <= obs.timestamp <= now:
+                    sample_times.add(obs.timestamp)
+
+        sizes = [self._largest_cluster_at(tracks, t)[0] for t in sample_times]
+        return min(sizes) if sizes else 0
 
     def _largest_cluster_at(
         self, tracks: Mapping[int, TrackHistory], at_time: float

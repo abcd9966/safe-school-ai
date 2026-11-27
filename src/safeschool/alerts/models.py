@@ -1,8 +1,4 @@
-"""Olay dedektorlerinin ve alarm yoneticisinin paylastigi veri tipleri.
-
-`Event`/`EventStatus` (durum makinesi, kalici kayit) Faz 4'te eklenir.
-Faz 3'te dedektorlerin urettigi tek tip `EventCandidate`'tir.
-"""
+"""Olay dedektorlerinin ve alarm yoneticisinin paylastigi veri tipleri."""
 
 from __future__ import annotations
 
@@ -40,5 +36,41 @@ class EventCandidate:
     camera_id: str
     track_ids: tuple[int, ...]
     timestamp: float
+    zone_name: str | None = None
+    details: dict[str, float | int | str | bool] = field(default_factory=dict)
+
+
+class EventStatus(StrEnum):
+    """CLAUDE.md Bolum 4 durum makinesi:
+
+    YENI -> INCELENIYOR -> DOGRULANDI
+                         -> YANLIS_ALARM
+    YENI -> ZAMAN_ASIMI  (kimse bakmazsa; kayit silinmez)
+    """
+
+    NEW = "YENI"
+    UNDER_REVIEW = "INCELENIYOR"
+    CONFIRMED = "DOGRULANDI"
+    FALSE_ALARM = "YANLIS_ALARM"
+    TIMED_OUT = "ZAMAN_ASIMI"
+
+
+@dataclass
+class Event:
+    """Kalici (bu fazda bellek-ici, Faz 5'te SQLite'a yazilacak) olay kaydi.
+
+    `EventCandidate`'ten farkli olarak mutable'dir: durum, skor ve son
+    goruldugu an alerts/manager.py tarafindan guncellenir.
+    """
+
+    id: int
+    event_type: EventType
+    severity: Severity
+    status: EventStatus
+    score: float
+    camera_id: str
+    track_ids: tuple[int, ...]
+    started_at: float
+    last_seen_at: float
     zone_name: str | None = None
     details: dict[str, float | int | str | bool] = field(default_factory=dict)
