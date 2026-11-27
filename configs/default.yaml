@@ -10,6 +10,7 @@ model:
   pose_weights: yolo11n-pose.pt
   conf: 0.4
   device: auto # auto | cpu | cuda
+  keypoint_conf_threshold: 0.3
 
 zones:
   - name: cati_merdiveni

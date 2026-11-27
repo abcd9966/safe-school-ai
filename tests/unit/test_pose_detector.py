@@ -48,7 +48,9 @@ def _one_person_result(track_id: int | None = 3) -> _FakeResult:
 
 def test_observations_from_result_parses_single_person() -> None:
     result = _one_person_result(track_id=3)
-    observations = observations_from_result(result, timestamp=1.0, frame_index=5)
+    observations = observations_from_result(
+        result, timestamp=1.0, frame_index=5, frame_width=64, frame_height=48
+    )
 
     assert len(observations) == 1
     obs = observations[0]
@@ -61,11 +63,15 @@ def test_observations_from_result_parses_single_person() -> None:
     assert obs.score == pytest.approx(0.91)
     assert obs.timestamp == 1.0
     assert obs.frame_index == 5
+    assert obs.frame_width == 64
+    assert obs.frame_height == 48
 
 
 def test_observations_from_result_without_track_id_is_none() -> None:
     result = _one_person_result(track_id=None)
-    observations = observations_from_result(result, timestamp=0.0, frame_index=0)
+    observations = observations_from_result(
+        result, timestamp=0.0, frame_index=0, frame_width=64, frame_height=48
+    )
     assert observations[0].track_id is None
 
 
@@ -74,7 +80,9 @@ def test_observations_from_result_missing_keypoint_conf_defaults_to_one() -> Non
     keypoints = _FakeKeypoints(xy=np.zeros((1, 17, 2), dtype=np.float32), conf=None)
     result = _FakeResult(boxes=boxes, keypoints=keypoints)
 
-    observations = observations_from_result(result, timestamp=0.0, frame_index=0)
+    observations = observations_from_result(
+        result, timestamp=0.0, frame_index=0, frame_width=64, frame_height=48
+    )
     assert all(kp.confidence == 1.0 for kp in observations[0].keypoints)
 
 
@@ -83,12 +91,16 @@ def test_observations_from_result_no_detections_returns_empty() -> None:
     keypoints = _FakeKeypoints(xy=np.empty((0, 17, 2)))
     result = _FakeResult(boxes=boxes, keypoints=keypoints)
 
-    assert observations_from_result(result, timestamp=0.0, frame_index=0) == []
+    assert observations_from_result(
+        result, timestamp=0.0, frame_index=0, frame_width=64, frame_height=48
+    ) == []
 
 
 def test_observations_from_result_none_boxes_returns_empty() -> None:
     result = _FakeResult(boxes=None, keypoints=None)
-    assert observations_from_result(result, timestamp=0.0, frame_index=0) == []
+    assert observations_from_result(
+        result, timestamp=0.0, frame_index=0, frame_width=64, frame_height=48
+    ) == []
 
 
 class _FakeYOLO:

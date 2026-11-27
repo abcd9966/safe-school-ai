@@ -12,7 +12,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 VALID_CONFIG: dict = {
     "sources": [{"id": "bahce_1", "uri": 0, "max_fps": 15}],
-    "model": {"pose_weights": "yolo11n-pose.pt", "conf": 0.4, "device": "auto"},
+    "model": {
+        "pose_weights": "yolo11n-pose.pt",
+        "conf": 0.4,
+        "device": "auto",
+        "keypoint_conf_threshold": 0.3,
+    },
     "zones": [
         {
             "name": "cati_merdiveni",

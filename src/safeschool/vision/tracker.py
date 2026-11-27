@@ -36,4 +36,5 @@ class PoseTracker:
             tracker="bytetrack.yaml",
             verbose=False,
         )
-        return observations_from_result(results[0], timestamp, frame_index)
+        height, width = image.shape[:2]
+        return observations_from_result(results[0], timestamp, frame_index, width, height)

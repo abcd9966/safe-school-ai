@@ -77,6 +77,10 @@ class PersonObservation:
 
     `track_id` oturum icinde gecicidir, kalici saklanmaz ve hicbir kimlikle
     eslesmez. Piksel/keypoint disinda hicbir kisisel bilgi tutulmaz.
+
+    `frame_width`/`frame_height`, bolge poligonlarinin (CLAUDE.md Bolum 8)
+    normalize [0,1] koordinatlarina donusturme icin analiz katmaninca
+    kullanilir (Faz 3, intrusion.py).
     """
 
     track_id: int | None
@@ -85,6 +89,8 @@ class PersonObservation:
     score: float
     timestamp: float
     frame_index: int
+    frame_width: int
+    frame_height: int
 
 
 def _to_numpy(value: Any) -> np.ndarray:
@@ -97,7 +103,11 @@ def _to_numpy(value: Any) -> np.ndarray:
 
 
 def observations_from_result(
-    result: Any, timestamp: float, frame_index: int
+    result: Any,
+    timestamp: float,
+    frame_index: int,
+    frame_width: int,
+    frame_height: int,
 ) -> list[PersonObservation]:
     """Ultralytics `Results` nesnesini `PersonObservation` listesine cevirir.
 
@@ -136,6 +146,8 @@ def observations_from_result(
                 score=float(scores[i]),
                 timestamp=timestamp,
                 frame_index=frame_index,
+                frame_width=frame_width,
+                frame_height=frame_height,
             )
         )
     return observations
@@ -157,4 +169,5 @@ class PoseDetector:
         results = self._model.predict(
             image, conf=self._conf, device=self._device, verbose=False
         )
-        return observations_from_result(results[0], timestamp, frame_index)
+        height, width = image.shape[:2]
+        return observations_from_result(results[0], timestamp, frame_index, width, height)

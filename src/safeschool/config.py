@@ -23,6 +23,9 @@ class ModelConfig(BaseModel):
     pose_weights: str
     conf: float = Field(gt=0, le=1)
     device: Literal["auto", "cpu", "cuda"] = "auto"
+    # Bir keypoint'in geometri hesaplarinda (govde acisi, ayak noktasi vb.)
+    # guvenilir sayilmasi icin gereken en az guven skoru.
+    keypoint_conf_threshold: float = Field(default=0.3, gt=0, le=1)
 
 
 class ZoneConfig(BaseModel):
