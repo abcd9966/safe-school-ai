@@ -116,3 +116,28 @@ def test_audit_log_and_users(repository: Repository) -> None:
     assert user.role == "operator"
 
     assert repository.get_user_by_username("yok") is None
+
+    by_key = repository.get_user_by_api_key_hash("hash123")
+    assert by_key is not None
+    assert by_key.username == "operator1"
+    assert repository.get_user_by_api_key_hash("yanlis") is None
+
+
+def test_list_events_filters_by_created_at_range(repository: Repository) -> None:
+    repository.create_event(_event(event_id=1), snapshot_path=None, created_at=100.0)
+    repository.create_event(_event(event_id=2), snapshot_path=None, created_at=200.0)
+    repository.create_event(_event(event_id=3), snapshot_path=None, created_at=300.0)
+
+    assert len(repository.list_events(created_after=150.0)) == 2
+    assert len(repository.list_events(created_before=250.0)) == 2
+    assert len(repository.list_events(created_after=150.0, created_before=250.0)) == 1
+
+
+def test_list_events_with_id_greater_than(repository: Repository) -> None:
+    first_id = repository.create_event(_event(event_id=1), snapshot_path=None, created_at=100.0)
+    second_id = repository.create_event(_event(event_id=2), snapshot_path=None, created_at=200.0)
+
+    newer = repository.list_events_with_id_greater_than(first_id)
+    assert [r.id for r in newer] == [second_id]
+
+    assert repository.list_events_with_id_greater_than(second_id) == []

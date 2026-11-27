@@ -32,10 +32,14 @@ _VALID_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
 Key = tuple[str, EventType, frozenset[int]]
 
 
+def is_valid_transition(current: EventStatus, new_status: EventStatus) -> bool:
+    """Durum makinesinde `current` -> `new_status` gecisi gecerli mi?"""
+    return new_status in _VALID_TRANSITIONS[current]
+
+
 def apply_transition(event: Event, new_status: EventStatus) -> None:
     """Durum makinesindeki gecerli bir gecisi uygular; gecersizse ValueError."""
-    allowed = _VALID_TRANSITIONS[event.status]
-    if new_status not in allowed:
+    if not is_valid_transition(event.status, new_status):
         raise ValueError(
             f"Gecersiz durum gecisi: {event.status.value} -> {new_status.value}"
         )

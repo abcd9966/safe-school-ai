@@ -55,6 +55,8 @@ class Repository:
         severity: str | None = None,
         status: str | None = None,
         camera_id: str | None = None,
+        created_after: float | None = None,
+        created_before: float | None = None,
     ) -> list[EventRecord]:
         with self._session_factory() as session:
             query = session.query(EventRecord)
@@ -66,7 +68,20 @@ class Repository:
                 query = query.filter(EventRecord.status == status)
             if camera_id is not None:
                 query = query.filter(EventRecord.camera_id == camera_id)
+            if created_after is not None:
+                query = query.filter(EventRecord.created_at >= created_after)
+            if created_before is not None:
+                query = query.filter(EventRecord.created_at <= created_before)
             return query.order_by(EventRecord.created_at.desc()).all()
+
+    def list_events_with_id_greater_than(self, last_id: int) -> list[EventRecord]:
+        with self._session_factory() as session:
+            return (
+                session.query(EventRecord)
+                .filter(EventRecord.id > last_id)
+                .order_by(EventRecord.id.asc())
+                .all()
+            )
 
     def list_events_older_than(self, cutoff_created_at: float) -> list[EventRecord]:
         with self._session_factory() as session:
@@ -112,3 +127,11 @@ class Repository:
     def get_user_by_username(self, username: str) -> UserRecord | None:
         with self._session_factory() as session:
             return session.query(UserRecord).filter(UserRecord.username == username).first()
+
+    def get_user_by_api_key_hash(self, api_key_hash: str) -> UserRecord | None:
+        with self._session_factory() as session:
+            return (
+                session.query(UserRecord)
+                .filter(UserRecord.api_key_hash == api_key_hash)
+                .first()
+            )
