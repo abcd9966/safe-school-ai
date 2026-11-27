@@ -89,3 +89,27 @@ def test_load_config_from_default_yaml() -> None:
 def test_load_config_missing_file_raises() -> None:
     with pytest.raises(FileNotFoundError):
         load_config(REPO_ROOT / "configs" / "does_not_exist.yaml")
+
+
+def test_weapon_detector_defaults_to_disabled() -> None:
+    config = SafeSchoolConfig.model_validate(VALID_CONFIG)
+    assert config.detectors.weapon.model_weights is None
+    assert config.detectors.weapon.enabled_cameras == []
+
+
+def test_weapon_enabled_cameras_with_unknown_camera_raises() -> None:
+    bad = deepcopy(VALID_CONFIG)
+    bad["detectors"]["weapon"] = {"enabled_cameras": ["bilinmeyen_kamera"]}
+    with pytest.raises(ValueError, match="tanimsiz"):
+        SafeSchoolConfig.model_validate(bad)
+
+
+def test_weapon_enabled_cameras_with_known_camera_is_valid() -> None:
+    ok = deepcopy(VALID_CONFIG)
+    ok["detectors"]["weapon"] = {
+        "model_weights": "weapon.pt",
+        "enabled_cameras": ["bahce_1"],
+    }
+    config = SafeSchoolConfig.model_validate(ok)
+    assert config.detectors.weapon.enabled_cameras == ["bahce_1"]
+    assert config.detectors.weapon.model_weights == "weapon.pt"

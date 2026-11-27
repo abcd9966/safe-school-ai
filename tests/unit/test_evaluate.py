@@ -16,15 +16,19 @@ from safeschool.storage.repository import Repository
 from scripts.evaluate import (
     DetectedEvent,
     EvalReport,
+    HardNegativeResult,
     LabeledEvent,
     Metrics,
     compute_metrics,
+    evaluate_hard_negatives,
     evaluate_labels,
     load_labels,
     match_events,
     metrics_by_event_type,
     render_report,
     run_sweep,
+    split_weapon_labels,
+    weapon_recall_by_dimension,
 )
 from scripts.make_synthetic import fall_then_immobile_sequence
 
@@ -291,3 +295,142 @@ def test_end_to_end_matching_with_real_pipeline_and_fake_io(tmp_path: Path) -> N
 
     match = match_events(labels, detected)
     assert len(match.true_positives) == 1
+
+
+def test_load_labels_parses_optional_weapon_columns(tmp_path: Path) -> None:
+    csv_path = tmp_path / "weapon_labels.csv"
+    csv_path.write_text(
+        "video,event_type,start_s,end_s,distance,lighting,hard_negative_type\n"
+        "v1.mp4,WEAPON,5.0,8.0,yakin,gunduz,\n"
+        "v1.mp4,WEAPON,20.0,22.0,,,\n"
+        "v1.mp4,WEAPON,30.0,33.0,,,telefon\n",
+        encoding="utf-8",
+    )
+    labels = load_labels(csv_path)
+
+    assert labels[0].distance == "yakin"
+    assert labels[0].lighting == "gunduz"
+    assert labels[0].hard_negative_type is None
+    assert labels[1].distance is None
+    assert labels[2].hard_negative_type == "telefon"
+
+
+def test_load_labels_without_weapon_columns_defaults_to_none(tmp_path: Path) -> None:
+    csv_path = tmp_path / "plain_labels.csv"
+    csv_path.write_text("video,event_type,start_s,end_s\nv1.mp4,FALL,1.0,2.0\n", encoding="utf-8")
+
+    labels = load_labels(csv_path)
+    assert labels[0].distance is None
+    assert labels[0].hard_negative_type is None
+
+
+def test_split_weapon_labels_separates_hard_negatives() -> None:
+    true_weapon = LabeledEvent("v1.mp4", "WEAPON", 5.0, 8.0, distance="yakin")
+    hard_negative = LabeledEvent("v1.mp4", "WEAPON", 20.0, 22.0, hard_negative_type="telefon")
+    fall = LabeledEvent("v1.mp4", "FALL", 1.0, 2.0)
+
+    true_labels, hard_negatives = split_weapon_labels([true_weapon, hard_negative, fall])
+
+    assert true_labels == [true_weapon, fall]
+    assert hard_negatives == [hard_negative]
+
+
+def test_weapon_recall_by_dimension_groups_by_distance() -> None:
+    near_label = LabeledEvent("v1.mp4", "WEAPON", 5.0, 8.0, distance="yakin")
+    far_label = LabeledEvent("v1.mp4", "WEAPON", 20.0, 23.0, distance="uzak")
+    near_detection = DetectedEvent("v1.mp4", "WEAPON", "KRITIK", 6.0)
+    # uzak etiket icin hic tespit yok -> FN
+
+    match = match_events([near_label, far_label], [near_detection])
+    by_distance = weapon_recall_by_dimension(match, "distance")
+
+    assert by_distance["yakin"].true_positives == 1
+    assert by_distance["yakin"].recall == 1.0
+    assert by_distance["uzak"].false_negatives == 1
+    assert by_distance["uzak"].recall == 0.0
+
+
+def test_weapon_recall_by_dimension_ignores_non_weapon_labels() -> None:
+    fall_label = LabeledEvent("v1.mp4", "FALL", 1.0, 2.0, distance="yakin")
+    match = match_events([fall_label], [])
+    by_distance = weapon_recall_by_dimension(match, "distance")
+    assert by_distance == {}
+
+
+def test_evaluate_hard_negatives_counts_false_alarms_per_type() -> None:
+    phone_triggered = LabeledEvent(
+        "v1.mp4", "WEAPON", 10.0, 12.0, hard_negative_type="telefon"
+    )
+    phone_clean = LabeledEvent("v1.mp4", "WEAPON", 30.0, 32.0, hard_negative_type="telefon")
+    umbrella_clean = LabeledEvent("v2.mp4", "WEAPON", 5.0, 7.0, hard_negative_type="semsiye")
+
+    detections = [DetectedEvent("v1.mp4", "WEAPON", "KRITIK", 11.0)]  # phone_triggered'a denk gelir
+
+    results = evaluate_hard_negatives(
+        [phone_triggered, phone_clean, umbrella_clean], detections
+    )
+    by_type = {r.hard_negative_type: r for r in results}
+
+    assert by_type["telefon"].total == 2
+    assert by_type["telefon"].false_alarms == 1
+    assert by_type["telefon"].false_alarm_rate == pytest.approx(0.5)
+    assert by_type["semsiye"].total == 1
+    assert by_type["semsiye"].false_alarms == 0
+    assert by_type["semsiye"].false_alarm_rate == 0.0
+
+
+def test_evaluate_labels_populates_weapon_breakdown() -> None:
+    labels = [
+        LabeledEvent("v1.mp4", "WEAPON", 5.0, 8.0, distance="yakin", lighting="gunduz"),
+        LabeledEvent("v1.mp4", "WEAPON", 30.0, 32.0, hard_negative_type="telefon"),
+    ]
+
+    def fake_runner(config, video_path, camera_id):
+        return (
+            [DetectedEvent("v1.mp4", "WEAPON", "KRITIK", 6.0)],
+            3600.0,
+            12.0,
+        )
+
+    config = load_config("configs/default.yaml")
+    report = evaluate_labels(labels, config, camera_id="bahce_1", runner=fake_runner)
+
+    assert report.weapon_recall_by_distance["yakin"].recall == 1.0
+    assert report.weapon_recall_by_lighting["gunduz"].recall == 1.0
+    assert len(report.weapon_hard_negatives) == 1
+    assert report.weapon_hard_negatives[0].hard_negative_type == "telefon"
+    # Zor negatif penceresinde (30-32s) tespit yok -> yanlis alarm tetiklenmedi.
+    assert report.weapon_hard_negatives[0].false_alarms == 0
+
+
+def test_render_report_includes_weapon_breakdown_section() -> None:
+    report = EvalReport(
+        overall=Metrics(0, 0, 0, None, None, None, None),
+        by_type={},
+        false_alarms_warning_or_above=0,
+        total_hours=1.0,
+        false_alarm_rate_per_camera_hour=0.0,
+        avg_fps=10.0,
+        weapon_recall_by_distance={"yakin": Metrics(1, 0, 0, None, 1.0, None, None)},
+        weapon_recall_by_lighting={"gunduz": Metrics(1, 0, 0, None, 1.0, None, None)},
+        weapon_hard_negatives=[HardNegativeResult("telefon", total=2, false_alarms=1)],
+    )
+
+    text = render_report(report)
+    assert "Silah tespiti kirilimi" in text
+    assert "yakin" in text
+    assert "gunduz" in text
+    assert "telefon" in text
+
+
+def test_render_report_omits_weapon_section_when_no_weapon_data() -> None:
+    report = EvalReport(
+        overall=Metrics(0, 0, 0, None, None, None, None),
+        by_type={},
+        false_alarms_warning_or_above=0,
+        total_hours=1.0,
+        false_alarm_rate_per_camera_hour=0.0,
+        avg_fps=10.0,
+    )
+    text = render_report(report)
+    assert "Silah tespiti kirilimi" not in text

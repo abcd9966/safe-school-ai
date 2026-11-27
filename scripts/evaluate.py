@@ -1,7 +1,13 @@
 """Etiketli videolara karsi dedektor performansini olcer.
 
-Etiket formati (data/labels/*.csv): `video,event_type,start_s,end_s`
+Etiket formati (data/labels/*.csv):
+`video,event_type,start_s,end_s,distance,lighting,hard_negative_type`
 (`start_s`/`end_s`, videonun basindan saniye olarak gercek olay araligi).
+Son uc sutun istege baglidir ve yalnizca WEAPON icin kullanilir
+(CLAUDE.md Bolum 2.1: "degerlendirme raporu ... farkli isik kosullarinda,
+mesafelerde ... performansi ayri ayri gosterir"). `hard_negative_type`
+doluysa (ornek: "telefon", "semsiye") o satir gercek bir silah degil,
+yanlis alarm testi icin bir zor negatif penceresidir.
 
 Videolari pipeline'dan (`safeschool.pipeline.Pipeline`) gecirip olay
 bazinda zaman-orleambasi eslesmesi yapar; precision, recall, kamera-saat
@@ -20,8 +26,9 @@ import csv
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from safeschool.config import SafeSchoolConfig, SourceConfig, load_config
 from safeschool.logging_setup import setup_logging
@@ -29,13 +36,15 @@ from safeschool.pipeline import Pipeline
 
 logger = logging.getLogger(__name__)
 
-# CLAUDE.md Bolum 9
+# CLAUDE.md Bolum 9 + Bolum 2.1 (WEAPON)
 _TARGETS: dict[str, tuple[str, float]] = {
     "FALL_recall": ("FALL recall", 0.85),
     "FALL_precision": ("FALL precision", 0.80),
     "FIGHT_recall": ("FIGHT recall", 0.75),
     "FIGHT_precision": ("FIGHT precision", 0.70),
     "INTRUSION_recall": ("INTRUSION recall", 0.95),
+    "WEAPON_recall": ("WEAPON recall", 0.85),
+    "WEAPON_precision": ("WEAPON precision", 0.90),
 }
 _FALSE_ALARM_TARGET_PER_CAMERA_HOUR = 1.0
 _DELAY_TARGET_S = 5.0
@@ -49,6 +58,10 @@ class LabeledEvent:
     event_type: str
     start_s: float
     end_s: float
+    # Sadece WEAPON icin: CLAUDE.md Bolum 2.1 degerlendirme kirilimi.
+    distance: str | None = None
+    lighting: str | None = None
+    hard_negative_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,9 +98,27 @@ def load_labels(path: Path) -> list[LabeledEvent]:
                 event_type=row["event_type"],
                 start_s=float(row["start_s"]),
                 end_s=float(row["end_s"]),
+                distance=row.get("distance") or None,
+                lighting=row.get("lighting") or None,
+                hard_negative_type=row.get("hard_negative_type") or None,
             )
             for row in csv.DictReader(f)
         ]
+
+
+def split_weapon_labels(
+    labels: list[LabeledEvent],
+) -> tuple[list[LabeledEvent], list[LabeledEvent]]:
+    """WEAPON etiketlerini gercek pozitif (silah var) ve zor negatif
+    (`hard_negative_type` dolu) olarak ikiye ayirir. Diger turler etkilenmez."""
+    true_labels: list[LabeledEvent] = []
+    hard_negatives: list[LabeledEvent] = []
+    for label in labels:
+        if label.event_type == "WEAPON" and label.hard_negative_type:
+            hard_negatives.append(label)
+        else:
+            true_labels.append(label)
+    return true_labels, hard_negatives
 
 
 def load_labels_from_dir_or_file(path: Path) -> list[LabeledEvent]:
@@ -178,6 +209,75 @@ def metrics_by_event_type(match: MatchResult) -> dict[str, Metrics]:
     return result
 
 
+def weapon_recall_by_dimension(
+    match: MatchResult, dimension: Literal["distance", "lighting"]
+) -> dict[str, Metrics]:
+    """WEAPON etiketleri icin, verilen boyuta (mesafe veya isik kosulu)
+    gore ayri recall hesaplar (CLAUDE.md Bolum 2.1 degerlendirme kirilimi).
+    Precision bu kirilimda hesaplanmaz: yanlis alarmlar belirli bir etikete
+    (dolayisiyla mesafeye/isiga) bagli degildir."""
+
+    def _bucket(label: LabeledEvent) -> str:
+        return getattr(label, dimension) or "bilinmeyen"
+
+    weapon_tp = [(label, d) for label, d in match.true_positives if label.event_type == "WEAPON"]
+    weapon_fn = [label for label in match.false_negatives if label.event_type == "WEAPON"]
+
+    keys = {_bucket(label) for label, _ in weapon_tp} | {_bucket(label) for label in weapon_fn}
+    result: dict[str, Metrics] = {}
+    for key in sorted(keys):
+        subset = MatchResult(
+            true_positives=tuple((lb, d) for lb, d in weapon_tp if _bucket(lb) == key),
+            false_negatives=tuple(lb for lb in weapon_fn if _bucket(lb) == key),
+            false_positives=(),
+        )
+        result[key] = compute_metrics(subset)
+    return result
+
+
+@dataclass(frozen=True)
+class HardNegativeResult:
+    """Bir zor negatif turu (CLAUDE.md: telefon, semsiye, sopa, matara,
+    kalem kutusu, oyuncak tabanca) icin yanlis alarm sayisi."""
+
+    hard_negative_type: str
+    total: int
+    false_alarms: int
+
+    @property
+    def false_alarm_rate(self) -> float | None:
+        return self.false_alarms / self.total if self.total else None
+
+
+def evaluate_hard_negatives(
+    hard_negatives: list[LabeledEvent], detections: list[DetectedEvent]
+) -> list[HardNegativeResult]:
+    """Her zor negatif penceresi icin, o pencerede yanlislikla bir WEAPON
+    tespiti olusup olusmadigini (yanlis alarm) kontrol eder."""
+    by_type: dict[str, list[LabeledEvent]] = {}
+    for label in hard_negatives:
+        by_type.setdefault(label.hard_negative_type or "bilinmeyen", []).append(label)
+
+    results: list[HardNegativeResult] = []
+    for hn_type, type_labels in sorted(by_type.items()):
+        false_alarms = sum(
+            1
+            for label in type_labels
+            if any(
+                d.video == label.video
+                and d.event_type == "WEAPON"
+                and label.start_s <= d.relative_time_s <= label.end_s
+                for d in detections
+            )
+        )
+        results.append(
+            HardNegativeResult(
+                hard_negative_type=hn_type, total=len(type_labels), false_alarms=false_alarms
+            )
+        )
+    return results
+
+
 # Runner: belirli bir video icin pipeline'i calistirir, tespit edilen
 # olaylari + video suresini (s) + olculen FPS'i dondurur. Testlerde gercek
 # model/video gerekmeden sahte bir runner enjekte edilebilir.
@@ -225,6 +325,9 @@ class EvalReport:
     total_hours: float
     false_alarm_rate_per_camera_hour: float | None
     avg_fps: float | None
+    weapon_recall_by_distance: dict[str, Metrics] = field(default_factory=dict)
+    weapon_recall_by_lighting: dict[str, Metrics] = field(default_factory=dict)
+    weapon_hard_negatives: list[HardNegativeResult] = field(default_factory=list)
 
 
 def evaluate_labels(
@@ -233,6 +336,8 @@ def evaluate_labels(
     camera_id: str,
     runner: VideoRunner = run_video_with_real_pipeline,
 ) -> EvalReport:
+    true_labels, hard_negatives = split_weapon_labels(labels)
+
     by_video: dict[str, list[LabeledEvent]] = {}
     for label in labels:
         by_video.setdefault(label.video, []).append(label)
@@ -247,7 +352,7 @@ def evaluate_labels(
         total_duration_s += duration_s
         fps_samples.append(fps)
 
-    match = match_events(labels, all_detected)
+    match = match_events(true_labels, all_detected)
     overall = compute_metrics(match)
     by_type = metrics_by_event_type(match)
 
@@ -267,6 +372,9 @@ def evaluate_labels(
         total_hours=total_hours,
         false_alarm_rate_per_camera_hour=false_alarm_rate,
         avg_fps=avg_fps,
+        weapon_recall_by_distance=weapon_recall_by_dimension(match, "distance"),
+        weapon_recall_by_lighting=weapon_recall_by_dimension(match, "lighting"),
+        weapon_hard_negatives=evaluate_hard_negatives(hard_negatives, all_detected),
     )
 
 
@@ -349,7 +457,56 @@ def render_report(report: EvalReport) -> str:
     )
     lines.append("")
 
+    has_weapon_breakdown = (
+        report.weapon_recall_by_distance
+        or report.weapon_recall_by_lighting
+        or report.weapon_hard_negatives
+    )
+    if has_weapon_breakdown:
+        lines.extend(_render_weapon_breakdown(report))
+
     return "\n".join(lines)
+
+
+def _render_weapon_breakdown(report: EvalReport) -> list[str]:
+    """CLAUDE.md Bolum 2.1: "degerlendirme raporu, farkli isik kosullarinda,
+    mesafelerde ve kamera acilarinda performansi ayri ayri gosterir"."""
+    lines = ["## Silah tespiti kirilimi (CLAUDE.md Bolum 2.1)", ""]
+
+    def _recall_row(key: str, m: Metrics) -> str:
+        return f"| {key} | {m.true_positives} | {m.false_negatives} | {_fmt_pct(m.recall)} |"
+
+    if report.weapon_recall_by_distance:
+        lines.append("### Mesafeye gore recall")
+        lines.append("")
+        lines.append("| Mesafe | TP | FN | Recall |")
+        lines.append("|---|---|---|---|")
+        for key, m in sorted(report.weapon_recall_by_distance.items()):
+            lines.append(_recall_row(key, m))
+        lines.append("")
+
+    if report.weapon_recall_by_lighting:
+        lines.append("### Isik kosuluna gore recall")
+        lines.append("")
+        lines.append("| Isik | TP | FN | Recall |")
+        lines.append("|---|---|---|---|")
+        for key, m in sorted(report.weapon_recall_by_lighting.items()):
+            lines.append(_recall_row(key, m))
+        lines.append("")
+
+    if report.weapon_hard_negatives:
+        lines.append("### Zor negatif turune gore yanlis alarm")
+        lines.append("")
+        lines.append("| Zor negatif turu | Toplam | Yanlis alarm | Oran |")
+        lines.append("|---|---|---|---|")
+        for hn in report.weapon_hard_negatives:
+            lines.append(
+                f"| {hn.hard_negative_type} | {hn.total} | {hn.false_alarms} "
+                f"| {_fmt_pct(hn.false_alarm_rate)} |"
+            )
+        lines.append("")
+
+    return lines
 
 
 def _get_dotted(config: SafeSchoolConfig, dotted_path: str) -> object:

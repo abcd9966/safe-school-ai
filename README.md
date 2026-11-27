@@ -3,10 +3,12 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–9 tamamlandı (iskelet, video okuma, poz/takip, zaman analizi +
+> **Durum:** Faz 0–10 tamamlandı (iskelet, video okuma, poz/takip, zaman analizi +
 > dedektörler, alarm yöneticisi, depolama, FastAPI, Streamlit paneli, değerlendirme,
-> performans/dokümantasyon). Silah tespiti (`WEAPON`) ve Bölüm 12.1'deki ek olaylar
-> (`VEHICLE`, `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+> performans/dokümantasyon, silah tespiti modülü). Silah tespiti **kodu** hazır ama
+> **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri tutturan bir model yok —
+> bkz. Silah tespiti bölümü). Bölüm 12.1'deki ek olaylar (`VEHICLE`, `CLIMB`, `PANIC`,
+> `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
 
 ## Kurulum
 
@@ -91,9 +93,42 @@ python scripts/evaluate.py --labels data/labels --sweep-param detectors.fall.hip
     --sweep-values 0.8,1.2,2.0
 ```
 
-Etiket formatı (`data/labels/*.csv`): `video,event_type,start_s,end_s`. Rapor
+Etiket formatı (`data/labels/*.csv`):
+`video,event_type,start_s,end_s,distance,lighting,hard_negative_type`. Son üç sütun
+isteğe bağlıdır, yalnızca `WEAPON` için kullanılır (bkz. Silah tespiti bölümü). Rapor
 `outputs/eval_report.md`'ye, `CLAUDE.md` Bölüm 9 hedef tablosuyla karşılaştırmalı
 olarak yazılır.
+
+### Silah tespiti (`WEAPON`) — varsayılan olarak kapalı
+
+Kod hazır (`vision/hand_crops.py`, `vision/weapon_detector.py`,
+`analysis/detectors/weapon.py`) ama `configs/default.yaml`'da
+`detectors.weapon.model_weights: null` ve `enabled_cameras: []` olduğu için
+**çalışma zamanında devre dışıdır** — henüz eğitilmiş, CLAUDE.md Bölüm 2.1'deki
+hedefleri (recall ≥%85, precision ≥%90, yanlış alarm ≤1/kamera-gün) tutturan bir
+model yok. Açmak için:
+
+```yaml
+detectors:
+  weapon:
+    model_weights: weapon.pt
+    enabled_cameras: ["bahce_1"]
+```
+
+Eğitim (kendi YOLO-formatında veri setinizle):
+
+```bash
+python scripts/train_weapon.py --source path/to/handgun_dataset \
+    --hard-negatives path/to/hard_negatives --epochs 50
+```
+
+Zor negatif klasörü (telefon, şemsiye, sopa, matara, kalem kutusu, oyuncak tabanca)
+olmadan model sahaya çıkmaz (`CLAUDE.md`: "zor negatifler zorunlu"). Değerlendirme
+raporunda mesafeye, ışığa ve zor negatif türüne göre ayrı kırılım vardır.
+
+> Not: `scripts/train_weapon.py`, küçük sentetik (gerçek silah içermeyen) bir örnek
+> setle gerçek bir YOLO ince-ayar döngüsüyle denendi — mekanizmanın çalıştığını
+> doğrular, gerçek bir silah dedektörü üretmez.
 
 ### Performans profili ve ONNX dışa aktarma
 
@@ -146,8 +181,12 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 ## Bilinen sınırlamalar
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
-- Silah tespiti (`WEAPON`, `CLAUDE.md` Bölüm 2.1) ve Bölüm 12.1'deki ek olaylar
-  (`VEHICLE`, `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+- Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
+  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki ek olaylar (`VEHICLE`,
+  `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+- "Yanlış alarm olarak işaretlenen silah uyarısını zor negatif örneği olarak eğitim
+  setine ekleme" (`CLAUDE.md` Bölüm 2.1) için panelde bir arayüz yoktur; bu elle
+  yapılmalıdır.
 - Panelin "Canlı" sayfası gerçek zamanlı video akışı göstermez; API→SQLite üzerinden
   en güncel olayları okur. Gerçek kamera önizlemesi için `scripts/run_pipeline.py --show`
   kullanılır.

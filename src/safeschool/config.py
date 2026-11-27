@@ -67,11 +67,25 @@ class IntrusionDetectorConfig(BaseModel):
     min_dwell_s: float = Field(gt=0)
 
 
+class WeaponDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 2.1. `model_weights=None` veya `enabled_cameras=[]`
+    oldugu surece modul devre disidir (varsayilan): henuz egitilmis,
+    hedefleri (Bolum 2.1) tutturan bir model olmadan pilotta acilmaz."""
+
+    model_weights: str | None = None
+    conf: float = Field(default=0.5, gt=0, le=1)
+    # El kirpintisi boyutu, kisinin bbox yuksekligine gore normalize edilir
+    # (CLAUDE.md: "bilek cevresi, kisi boyuna gore normalize").
+    crop_size_ratio: float = Field(default=0.5, gt=0)
+    enabled_cameras: list[str] = Field(default_factory=list)
+
+
 class DetectorsConfig(BaseModel):
     fall: FallDetectorConfig
     fight: FightDetectorConfig
     crowd: CrowdDetectorConfig
     intrusion: IntrusionDetectorConfig
+    weapon: WeaponDetectorConfig = Field(default_factory=WeaponDetectorConfig)
 
 
 class AlertsConfig(BaseModel):
@@ -121,6 +135,21 @@ class SafeSchoolConfig(BaseModel):
                     f"'{zone.camera_id}'"
                 )
         return zones
+
+    @field_validator("detectors")
+    @classmethod
+    def _weapon_enabled_cameras_reference_known_sources(
+        cls, detectors: DetectorsConfig, info
+    ) -> DetectorsConfig:
+        sources: list[SourceConfig] = info.data.get("sources") or []
+        known_ids = {source.id for source in sources}
+        for camera_id in detectors.weapon.enabled_cameras:
+            if camera_id not in known_ids:
+                raise ValueError(
+                    f"detectors.weapon.enabled_cameras tanimsiz bir kaynaga isaret ediyor: "
+                    f"'{camera_id}'"
+                )
+        return detectors
 
 
 def load_config(path: str | Path) -> SafeSchoolConfig:

@@ -29,6 +29,7 @@ from safeschool.analysis.detectors.crowd import CrowdDetector
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
 from safeschool.analysis.detectors.intrusion import IntrusionDetector
+from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.config import SafeSchoolConfig, SourceConfig
 from safeschool.ingest.video_source import Frame, VideoSource
@@ -36,6 +37,7 @@ from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 from safeschool.vision.pose_detector import PersonObservation
 from safeschool.vision.tracker import PoseTracker
+from safeschool.vision.weapon_detector import YoloWeaponDetector
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,22 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
     ]
 
 
+def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDetector | None:
+    """WEAPON modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2.1):
+    yalnizca bir model agirligi tanimliysa VE bu kamera
+    `enabled_cameras` icindeyse kurulur."""
+    weapon_config = config.detectors.weapon
+    if weapon_config.model_weights is None or camera_id not in weapon_config.enabled_cameras:
+        return None
+
+    return WeaponDetector(
+        detector=YoloWeaponDetector(weights=weapon_config.model_weights, conf=weapon_config.conf),
+        crop_size_ratio=weapon_config.crop_size_ratio,
+        keypoint_conf_threshold=config.model.keypoint_conf_threshold,
+        enabled_cameras=weapon_config.enabled_cameras,
+    )
+
+
 class Pipeline:
     def __init__(
         self,
@@ -109,6 +127,7 @@ class Pipeline:
         repository: Repository,
         camera_id: str,
         snapshot_dir: Path,
+        weapon_detector: WeaponDetector | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -119,6 +138,7 @@ class Pipeline:
         self._camera_id = camera_id
         self._snapshot_dir = snapshot_dir
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
+        self._weapon_detector = weapon_detector
 
         self._first_frame_timestamp: float | None = None
         self._last_frame_timestamp: float | None = None
@@ -166,6 +186,7 @@ class Pipeline:
             repository=Repository(create_session_factory(db_path)),
             camera_id=source.id,
             snapshot_dir=Path(snapshot_dir),
+            weapon_detector=build_weapon_detector(config, source.id),
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -201,6 +222,13 @@ class Pipeline:
                     self._track_buffer.active_tracks(),
                     camera_id=self._camera_id,
                     now=frame.timestamp,
+                )
+            )
+
+        if self._weapon_detector is not None:
+            candidates.extend(
+                self._weapon_detector.evaluate_frame(
+                    observations, frame.image, camera_id=self._camera_id, now=frame.timestamp
                 )
             )
 

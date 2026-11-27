@@ -10,6 +10,7 @@ Sayfalar: Canli, Olaylar, Metrikler, Ayarlar.
 
 from __future__ import annotations
 
+import io
 import os
 import time
 from datetime import datetime
@@ -221,6 +222,57 @@ def _render_event_card(event: dict) -> None:
             _render_emergency_checklist(event)
 
 
+def _crop_from_snapshot(snapshot_bytes: bytes, details: dict) -> Image.Image | None:
+    try:
+        x1, y1, x2, y2 = (int(details[k]) for k in ("crop_x1", "crop_y1", "crop_x2", "crop_y2"))
+    except (KeyError, ValueError, TypeError):
+        return None
+    image = Image.open(io.BytesIO(snapshot_bytes)).convert("RGB")
+    return image.crop((x1, y1, x2, y2))
+
+
+def _render_weapon_card(event: dict) -> None:
+    """CLAUDE.md Bolum 2.1: silah uyarisi ayri, belirgin bir kart olarak
+    gosterilir -- el bolgesi kirpintisi, tam kare ve guven skoru."""
+    details = event.get("details") or {}
+    label = details.get("label", "bilinmiyor")
+
+    st.error(
+        f"SILAH UYARISI #{event['id']} -- tur: {label} -- guven: {event['score']:.2f} "
+        f"-- kamera: {event['camera_id']} -- durum: {event['status']}"
+    )
+
+    snapshot = api_get_snapshot_bytes(event["id"])
+    cols = st.columns(2)
+    if snapshot:
+        hand_crop = _crop_from_snapshot(snapshot, details)
+        with cols[0]:
+            if hand_crop is not None:
+                st.image(hand_crop, caption="El bolgesi kirpintisi")
+            else:
+                st.caption("El kirpintisi konumu kayitli degil.")
+        with cols[1]:
+            st.image(snapshot, caption="Tam kare")
+    else:
+        st.caption("Bu olay icin kayitli goruntu yok.")
+
+    current_status = event["status"]
+    action_cols = st.columns(3)
+    if current_status == EventStatus.NEW.value:
+        if action_cols[0].button("Inceleniyor", key=f"weapon_review_{event['id']}"):
+            _apply_status_change(event, EventStatus.UNDER_REVIEW.value)
+    elif current_status == EventStatus.UNDER_REVIEW.value:
+        if action_cols[0].button("Dogrulandi", key=f"weapon_confirm_{event['id']}"):
+            _apply_status_change(event, EventStatus.CONFIRMED.value)
+        if action_cols[1].button("Yanlis Alarm", key=f"weapon_false_{event['id']}"):
+            _apply_status_change(event, EventStatus.FALSE_ALARM.value)
+    else:
+        st.caption("Bu olay icin baska bir islem yok (durum kesinlesti).")
+
+    if st.session_state.get("just_confirmed_critical") == event["id"]:
+        _render_emergency_checklist(event)
+
+
 def render_events_page() -> None:
     st.header("Olaylar")
 
@@ -243,7 +295,10 @@ def render_events_page() -> None:
         return
 
     for event in events:
-        _render_event_card(event)
+        if event["event_type"] == EventType.WEAPON.value:
+            _render_weapon_card(event)
+        else:
+            _render_event_card(event)
 
 
 # --------------------------------------------------------------------------

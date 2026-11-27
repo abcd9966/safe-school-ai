@@ -39,6 +39,15 @@ detectors:
     rise_window_s: 10
   intrusion:
     min_dwell_s: 2.0
+  weapon:
+    # CLAUDE.md Bolum 2.1: model_weights=null veya enabled_cameras=[]
+    # oldugu surece modul devre disidir. Henuz egitilmis, hedefleri
+    # (recall>=85%, precision>=90%, yanlis alarm<=1/kamera-gun) tutturan
+    # bir model yok; bu yuzden varsayilan olarak kapali kalir.
+    model_weights: null
+    conf: 0.5
+    crop_size_ratio: 0.5
+    enabled_cameras: []
 
 alerts:
   confirm_k: 3

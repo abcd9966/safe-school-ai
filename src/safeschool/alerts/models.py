@@ -20,6 +20,7 @@ class EventType(StrEnum):
     IMMOBILE = "IMMOBILE"
     FIGHT = "FIGHT"
     CROWD = "CROWD"
+    WEAPON = "WEAPON"
 
 
 @dataclass(frozen=True)

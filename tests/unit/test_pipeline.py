@@ -5,14 +5,16 @@ from pathlib import Path
 import numpy as np
 
 from safeschool.alerts.manager import AlertManager
-from safeschool.alerts.models import EventType
+from safeschool.alerts.models import EventType, Severity
 from safeschool.analysis.detectors.fall import FallDetector
+from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.ingest.video_source import Frame
 from safeschool.pipeline import Pipeline
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
-from scripts.make_synthetic import fall_then_immobile_sequence
+from safeschool.vision.weapon_detector import WeaponDetection
+from scripts.make_synthetic import fall_then_immobile_sequence, standing_sequence
 
 
 class _FakeVideoSource:
@@ -122,4 +124,64 @@ def test_pipeline_run_respects_max_frames(tmp_path: Path) -> None:
     pipeline = _build_pipeline(tmp_path, _fall_observations())
     new_events = pipeline.run(max_frames=3)
     # Sadece 3 kare (hala ayakta durma asamasinda) -> hicbir esik gecilmez.
+    assert new_events == []
+
+
+class _FakeWeaponDetector:
+    """Her kirpintida 'silah var' donen sahte dedektor (model agirligi gerekmez)."""
+
+    def detect(self, crop_image):  # noqa: ANN001 - test ikizi
+        return [WeaponDetection(label="handgun", confidence=0.88)]
+
+
+def test_pipeline_detects_weapon_and_writes_critical_event(tmp_path: Path) -> None:
+    observations = standing_sequence(duration_s=1.0)  # ayakta durma, FALL vb. tetiklemez
+    # make_synthetic varsayilan kare boyutuyla (640x480) eslesen bir goruntu:
+    # el kirpintisi, keypoint koordinatlarinin gercek kare icinde kalmasini gerektirir.
+    frames = [
+        Frame(
+            image=np.zeros((480, 640, 3), dtype=np.uint8),
+            timestamp=obs.timestamp,
+            index=obs.frame_index,
+        )
+        for obs in observations
+    ]
+    by_frame_index = {obs.frame_index: [obs] for obs in observations}
+
+    weapon_detector = WeaponDetector(
+        detector=_FakeWeaponDetector(),
+        crop_size_ratio=0.5,
+        keypoint_conf_threshold=0.3,
+        enabled_cameras=["bahce_1"],
+    )
+
+    pipeline = Pipeline(
+        video_source=_FakeVideoSource(frames),
+        tracker=_FakeTracker(by_frame_index),
+        track_buffer=TrackBuffer(window_seconds=30.0),
+        detectors=[],
+        alert_manager=AlertManager(confirm_k=3, confirm_n=5, cooldown_s=30.0, timeout_min=15.0),
+        repository=Repository(create_session_factory(str(tmp_path / "test.db"))),
+        camera_id="bahce_1",
+        snapshot_dir=tmp_path / "snapshots",
+        weapon_detector=weapon_detector,
+    )
+
+    new_events = pipeline.run()
+
+    assert len(new_events) == 1
+    event = new_events[0]
+    assert event.event_type == EventType.WEAPON
+    assert event.severity == Severity.CRITICAL
+
+    stored = pipeline.repository.list_events(camera_id="bahce_1")
+    assert len(stored) == 1
+    assert stored[0].event_type == "WEAPON"
+
+
+def test_pipeline_weapon_detector_disabled_by_default(tmp_path: Path) -> None:
+    observations = standing_sequence(duration_s=1.0)
+    pipeline = _build_pipeline(tmp_path, observations)  # weapon_detector=None (varsayilan)
+
+    new_events = pipeline.run()
     assert new_events == []
