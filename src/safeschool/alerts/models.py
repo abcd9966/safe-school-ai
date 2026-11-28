@@ -21,6 +21,12 @@ class EventType(StrEnum):
     FIGHT = "FIGHT"
     CROWD = "CROWD"
     WEAPON = "WEAPON"
+    # CLAUDE.md Bolum 12.1 (oncelik sirasiyla)
+    VEHICLE = "VEHICLE"
+    CLIMB = "CLIMB"
+    PANIC = "PANIC"
+    UNATTENDED = "UNATTENDED"
+    SMOKE_FIRE = "SMOKE_FIRE"
 
 
 @dataclass(frozen=True)

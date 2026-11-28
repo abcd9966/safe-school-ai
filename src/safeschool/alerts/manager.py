@@ -29,7 +29,7 @@ _VALID_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
     EventStatus.TIMED_OUT: frozenset(),
 }
 
-Key = tuple[str, EventType, frozenset[int]]
+Key = tuple[str, EventType, str | None, frozenset[int]]
 
 
 def is_valid_transition(current: EventStatus, new_status: EventStatus) -> bool:
@@ -47,7 +47,18 @@ def apply_transition(event: Event, new_status: EventStatus) -> None:
 
 
 def _candidate_key(candidate: EventCandidate) -> Key:
-    return (candidate.camera_id, candidate.event_type, frozenset(candidate.track_ids))
+    """Olaylari gruplar: ayni kamera+tur+bolge+track kumesi ayni olaydir.
+
+    `zone_name` dahil edilir cunku track_ids'i olmayan (ornek: VEHICLE)
+    veya ayni track_ids'e sahip adaylar farkli bolgelerde ayri olaylar
+    olarak ele alinmalidir.
+    """
+    return (
+        candidate.camera_id,
+        candidate.event_type,
+        candidate.zone_name,
+        frozenset(candidate.track_ids),
+    )
 
 
 @dataclass

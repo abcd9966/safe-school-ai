@@ -3,12 +3,10 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–10 tamamlandı (iskelet, video okuma, poz/takip, zaman analizi +
-> dedektörler, alarm yöneticisi, depolama, FastAPI, Streamlit paneli, değerlendirme,
-> performans/dokümantasyon, silah tespiti modülü). Silah tespiti **kodu** hazır ama
-> **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri tutturan bir model yok —
-> bkz. Silah tespiti bölümü). Bölüm 12.1'deki ek olaylar (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1 (`VEHICLE`) tamamlandı. Silah tespiti
+> **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
+> tutturan bir model yok — bkz. Silah tespiti bölümü). Bölüm 12.1'deki kalan ek
+> olaylar (`CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
 
 ## Kurulum
 
@@ -130,6 +128,15 @@ raporunda mesafeye, ışığa ve zor negatif türüne göre ayrı kırılım var
 > setle gerçek bir YOLO ince-ayar döngüsüyle denendi — mekanizmanın çalıştığını
 > doğrular, gerçek bir silah dedektörü üretmez.
 
+### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
+
+CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO
+sınıflarını (`car`, `truck`, `motorcycle`, `bus`) kullanır. Bir kamera için
+`zones` altında en az bir bölge tanımlıysa ve o bölgeye `schedule.school_hours`
+içinde bir araç girerse `VEHICLE` (UYARI) üretir. Bölgesi olmayan kameralarda
+modül hiç çalışmaz (gereksiz bir YOLO modeli yüklenmez). Servis/teslimat araçları
+için izinli saat ya da ayrı bir bölge tanımlamak operatörün sorumluluğundadır.
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
@@ -182,8 +189,12 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
 - Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
-  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki ek olaylar (`VEHICLE`,
-  `CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki kalan ek olaylar
+  (`CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+- `VEHICLE` araçları takip etmez (track ID yok); aynı bölgede süren bir giriş tek
+  bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz. Her
+  kare için ayrı bir YOLO modeli (poz modelinden bağımsız) çalıştığından, bir
+  kamerada hem `VEHICLE` hem `WEAPON` aktifse FPS düşer.
 - "Yanlış alarm olarak işaretlenen silah uyarısını zor negatif örneği olarak eğitim
   setine ekleme" (`CLAUDE.md` Bölüm 2.1) için panelde bir arayüz yoktur; bu elle
   yapılmalıdır.

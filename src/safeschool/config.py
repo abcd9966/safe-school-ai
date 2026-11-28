@@ -80,12 +80,22 @@ class WeaponDetectorConfig(BaseModel):
     enabled_cameras: list[str] = Field(default_factory=list)
 
 
+class VehicleDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 12.1, sira 1. Hazir COCO siniflarini (car, truck,
+    motorcycle, bus) kullanir; ozel egitim gerekmez, bu yuzden (WEAPON'in
+    aksine) varsayilan olarak acik olabilir."""
+
+    model_weights: str = "yolo11n.pt"
+    conf: float = Field(default=0.4, gt=0, le=1)
+
+
 class DetectorsConfig(BaseModel):
     fall: FallDetectorConfig
     fight: FightDetectorConfig
     crowd: CrowdDetectorConfig
     intrusion: IntrusionDetectorConfig
     weapon: WeaponDetectorConfig = Field(default_factory=WeaponDetectorConfig)
+    vehicle: VehicleDetectorConfig = Field(default_factory=VehicleDetectorConfig)
 
 
 class AlertsConfig(BaseModel):

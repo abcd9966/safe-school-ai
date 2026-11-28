@@ -48,6 +48,13 @@ detectors:
     conf: 0.5
     crop_size_ratio: 0.5
     enabled_cameras: []
+  vehicle:
+    # CLAUDE.md Bolum 12.1, sira 1: hazir COCO siniflari (car, truck,
+    # motorcycle, bus) kullanir, ozel egitim gerekmez -- bu yuzden
+    # (WEAPON'in aksine) varsayilan olarak acik. Yalnizca `zones` altinda
+    # tanimli bolgesi olan kameralarda calisir.
+    model_weights: yolo11n.pt
+    conf: 0.4
 
 alerts:
   confirm_k: 3

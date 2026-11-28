@@ -16,6 +16,7 @@ def _candidate(
     camera_id: str = "bahce_1",
     track_ids: tuple[int, ...] = (1,),
     score: float = 1.0,
+    zone_name: str | None = None,
 ) -> EventCandidate:
     return EventCandidate(
         event_type=event_type,
@@ -24,6 +25,7 @@ def _candidate(
         camera_id=camera_id,
         track_ids=track_ids,
         timestamp=0.0,
+        zone_name=zone_name,
     )
 
 
@@ -111,6 +113,25 @@ def test_different_tracks_get_independent_events() -> None:
     for tick in range(CONFIRM_K):
         events_a = manager.process([_candidate(track_ids=(1,))], now=float(tick))
         events_b = manager.process([_candidate(track_ids=(2,))], now=float(tick))
+
+    assert len(events_a) == 1
+    assert len(events_b) == 1
+    assert events_a[0].id != events_b[0].id
+
+
+def test_different_zones_with_no_track_ids_get_independent_events() -> None:
+    """VEHICLE gibi track_ids=() olan dedektorlerde, farkli bolgeler ayri
+    olay sayilmali (ayni bolgeye dustugu icin yanlislikla birlesmemeli)."""
+    manager = _make_manager()
+    for tick in range(CONFIRM_K):
+        events_a = manager.process(
+            [_candidate(event_type=EventType.VEHICLE, track_ids=(), zone_name="giris_kapisi")],
+            now=float(tick),
+        )
+        events_b = manager.process(
+            [_candidate(event_type=EventType.VEHICLE, track_ids=(), zone_name="bahce")],
+            now=float(tick),
+        )
 
     assert len(events_a) == 1
     assert len(events_b) == 1

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -7,12 +8,15 @@ import numpy as np
 from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventType, Severity
 from safeschool.analysis.detectors.fall import FallDetector
+from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
+from safeschool.config import ZoneConfig
 from safeschool.ingest.video_source import Frame
 from safeschool.pipeline import Pipeline
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
+from safeschool.vision.object_detector import ObjectDetection
 from safeschool.vision.weapon_detector import WeaponDetection
 from scripts.make_synthetic import fall_then_immobile_sequence, standing_sequence
 
@@ -185,3 +189,54 @@ def test_pipeline_weapon_detector_disabled_by_default(tmp_path: Path) -> None:
 
     new_events = pipeline.run()
     assert new_events == []
+
+
+class _FakeObjectDetector:
+    """Her karede sabit bir araci (bolge icinde) donen sahte dedektor."""
+
+    def detect(self, frame_image):  # noqa: ANN001 - test ikizi
+        return [ObjectDetection(label="car", confidence=0.85, x1=20.0, y1=20.0, x2=40.0, y2=30.0)]
+
+
+def test_pipeline_detects_vehicle_during_school_hours(tmp_path: Path) -> None:
+    observations = standing_sequence(duration_s=1.0)
+    during_school = datetime(2026, 1, 1, 10, 0).timestamp()
+    frames = [
+        Frame(
+            image=np.zeros((100, 100, 3), dtype=np.uint8),
+            timestamp=during_school + obs.timestamp,
+            index=obs.frame_index,
+        )
+        for obs in observations
+    ]
+    by_frame_index = {obs.frame_index: [obs] for obs in observations}
+
+    zone = ZoneConfig(
+        name="bahce",
+        camera_id="bahce_1",
+        polygon=[(0.1, 0.1), (0.5, 0.1), (0.5, 0.5), (0.1, 0.5)],
+        active_hours="always",
+    )
+    vehicle_detector = VehicleDetector(
+        detector=_FakeObjectDetector(), zones=[zone], school_hours="08:00-17:00"
+    )
+
+    pipeline = Pipeline(
+        video_source=_FakeVideoSource(frames),
+        tracker=_FakeTracker(by_frame_index),
+        track_buffer=TrackBuffer(window_seconds=30.0),
+        detectors=[],
+        alert_manager=AlertManager(confirm_k=3, confirm_n=5, cooldown_s=30.0, timeout_min=15.0),
+        repository=Repository(create_session_factory(str(tmp_path / "test.db"))),
+        camera_id="bahce_1",
+        snapshot_dir=tmp_path / "snapshots",
+        vehicle_detector=vehicle_detector,
+    )
+
+    new_events = pipeline.run()
+
+    assert len(new_events) == 1
+    event = new_events[0]
+    assert event.event_type == EventType.VEHICLE
+    assert event.severity == Severity.WARNING
+    assert event.zone_name == "bahce"
