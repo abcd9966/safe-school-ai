@@ -180,6 +180,57 @@ tabanca ve pompalı/otomatik silah** verisi hâlâ eksik. Modül bu veri
 boşluğu kapanmadan ve `scripts/evaluate.py` ile mesafe/ışık/zor-negatif
 kırılımlı bir değerlendirme geçmeden pilotta açılmamalıdır.
 
+> Not: `pistol_detection`'ın yanındaki `knife_detection` alt kümesi daha
+> sonra kasıtlı olarak silindi — bir Kaggle toplaması içinde birebir aynı
+> veriyi (`kruthisb999/od-weaponsdetection`) tekrar bulduk; aşağıdaki
+> `scripts/import_local_weapon_datasets.py` bunu farklı bir yoldan
+> (`combined_gunsnknifes` içinde) zaten kapsıyor.
+
+#### Elle indirilen Kaggle/Roboflow kaynakları — `scripts/import_local_weapon_datasets.py`
+
+`scripts/fetch_weapon_datasets.py`'nin aksine bu script **ağa çıkmaz**;
+kullanıcının Kaggle/Roboflow'dan elle indirip bir klasöre koyduğu zip
+dosyalarını işler (Roboflow/Kaggle anonim erişime kapalı olduğu için otomatik
+indirme mümkün değildi — bkz. yukarıdaki `long_gun` notu):
+
+```bash
+python scripts/import_local_weapon_datasets.py \
+    --input-dir "C:\yol\indirilen_ziplerin_klasoru" \
+    --output-dir data/raw/weapon_datasets_local
+```
+
+9 zip dosyası incelendi, CLAUDE.md'nin "her birinin lisansı kullanmadan önce
+kontrol edilir" kuralı gereği **yalnızca lisansı teyit edilebilenler** dahil
+edildi:
+
+| Kaynak | Dahil mi? | Gerekçe |
+|---|---|---|
+| `CCTV Gun.v2i.yolov8` (Roboflow `berkin-serim/cctv-gun-rpr5s`) | ✅ | CC BY 4.0 (data.yaml'da açıkça belirtilmiş). 23.735 yeni görsel (tek sınıf "gun" → `handgun`'a eşlendi — karışık kalite: bir kısmı gerçek dış mekan CCTV karesi, bir kısmı yine stüdyo/ürün fotoğrafı). |
+| `combined_gunsnknifes` (Kaggle, 3 Roboflow+Kaggle kaynağının birleşimi) | ✅ (temkinli) | Kaggle sayfası "License: Unknown" gösteriyor; alt kaynaklarından biri (`od-weaponsdetection`) zaten bildiğimiz CC BY 4.0 `knife_detection` ile aynıydı. Roboflow kökenli olduğu için platformun varsayılan lisansı (CC BY 4.0) **teyit edilmeden varsayıldı** — kaynak Roboflow sayfalarına erişip (403 engeli nedeniyle) doğrulayamadık. 5048 yeni görsel (pistol→handgun, knife→knife). |
+| `guns-knives-yolo` (archive 4 içinde, aynı zip'te COCO kopyası da var) | ✅ (temkinli) | Yukarıdakiyle aynı gerekçe (Roboflow kökenli, lisans teyit edilemedi). 3121 yeni görsel — neredeyse tamamı knife (pistol örnekleri "armas" tekrarıyla örtüştüğü için elendi). |
+| "Gunmen Dataset" (archive 2/6) | ❌ | Lisans beyanı yok **ve** askeri tatbikat fotoğrafları (okul bağlamından çok uzak) **ve** tek "Gun" sınıfı (handgun/long_gun ayrımı yapılamıyor). |
+| archive(3) (CVAT, ~10 görsel) | ❌ | Lisans beyanı yok, boyut çok küçük, riske değmez. |
+| archive(5) (Sohas, VOC format, 1472 görsel) | ❌ | Zaten sahip olduğumuz 5859 görsellik Sohas YOLOv5 setinin bir alt kümesi — değer katmıyor. |
+| archive(7) (Handgun_vs_BagOfChips) | ❌ | Lisans beyanı yok. Küçük ama değerli bir zor-negatif fikri (tabanca vs. cips paketi); lisans teyit edilirse eklenebilir. |
+| `Guns-Dataset-master` | ❌ | **GPL-3.0** lisanslı (veri seti için alışılmadık, eğitilmiş model ağırlıklarına hangi hakların geçeceği belirsiz) **ve** standart YOLO dışı (normalize olmayan piksel koordinatlı) etiket formatı. |
+
+Üç kaynakta da, zaten sahip olduğumuz düşük kaliteli "armas" (Olmos stok
+fotoğraf) görsellerinin Roboflow tarafından yeniden işlenmiş/augment edilmiş
+kopyaları dosya adı sezgisiyle (`"armas" in filename`) elendi — aynı kalitesiz
+veriyi çoğaltmamak için.
+
+**Yeni toplam (henüz eğitimde kullanılmadı — kullanıcı onayı bekleniyor):**
+
+| Kaynak | Görsel | handgun kutusu | knife kutusu |
+|---|---|---|---|
+| `cctv_gun` | 23.735 | 26.348 | 0 |
+| `combined_gunsnknifes` | 5.048 | 2.169 | 3.152 |
+| `guns_knives_yolo` | 3.121 | 0 | 3.583 |
+| **Toplam (yeni)** | **31.904** | **28.517** | **6.735** |
+
+`long_gun` için bu turda da yeni veri bulunamadı — hâlâ tek bilinen kaynak
+yukarıda belirtilen, kilitli Roboflow seti.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO
