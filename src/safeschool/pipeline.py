@@ -31,6 +31,7 @@ from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
 from safeschool.analysis.detectors.intrusion import IntrusionDetector
 from safeschool.analysis.detectors.panic import PanicDetector
+from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
@@ -153,6 +154,31 @@ def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleD
     )
 
 
+def build_unattended_detector(
+    config: SafeSchoolConfig, camera_id: str
+) -> UnattendedDetector | None:
+    """UNATTENDED, bu kamera icin tanimli bolge yoksa kurulmaz (CLAUDE.md:
+    yalnizca secili bolgelerde calisir)."""
+    zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
+    if not zones_for_camera:
+        return None
+
+    unattended_config = config.detectors.unattended
+    return UnattendedDetector(
+        detector=YoloObjectDetector(
+            weights=unattended_config.model_weights, conf=unattended_config.conf
+        ),
+        zones=zones_for_camera,
+        school_hours=config.schedule.school_hours.weekdays,
+        stationary_minutes=unattended_config.stationary_minutes,
+        match_distance_ratio=unattended_config.match_distance_ratio,
+        no_person_radius=unattended_config.no_person_radius,
+        max_missed_s=unattended_config.max_missed_s,
+        labels=unattended_config.labels,
+        keypoint_conf_threshold=config.model.keypoint_conf_threshold,
+    )
+
+
 class Pipeline:
     def __init__(
         self,
@@ -166,6 +192,7 @@ class Pipeline:
         snapshot_dir: Path,
         weapon_detector: WeaponDetector | None = None,
         vehicle_detector: VehicleDetector | None = None,
+        unattended_detector: UnattendedDetector | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -178,6 +205,7 @@ class Pipeline:
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
         self._weapon_detector = weapon_detector
         self._vehicle_detector = vehicle_detector
+        self._unattended_detector = unattended_detector
 
         self._first_frame_timestamp: float | None = None
         self._last_frame_timestamp: float | None = None
@@ -227,6 +255,7 @@ class Pipeline:
             snapshot_dir=Path(snapshot_dir),
             weapon_detector=build_weapon_detector(config, source.id),
             vehicle_detector=build_vehicle_detector(config, source.id),
+            unattended_detector=build_unattended_detector(config, source.id),
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -276,6 +305,13 @@ class Pipeline:
             candidates.extend(
                 self._vehicle_detector.evaluate_frame(
                     frame.image, camera_id=self._camera_id, now=frame.timestamp
+                )
+            )
+
+        if self._unattended_detector is not None:
+            candidates.extend(
+                self._unattended_detector.evaluate_frame(
+                    observations, frame.image, camera_id=self._camera_id, now=frame.timestamp
                 )
             )
 

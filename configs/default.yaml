@@ -57,6 +57,17 @@ detectors:
     min_reference_speed: 0.05
     bell_times: []
     bell_time_speed_multiplier: 2.0
+  unattended:
+    # CLAUDE.md Bolum 12.1, sira 4: cok yuksek yanlis alarm riski (teneffuste
+    # yerde duran cantalar) nedeniyle yalnizca `zones` altinda tanimli
+    # bolgelerde VE okul saati DISINDA calisir.
+    model_weights: yolo11n.pt
+    conf: 0.4
+    labels: [backpack, handbag, suitcase]
+    stationary_minutes: 5.0
+    match_distance_ratio: 0.05
+    no_person_radius: 0.15
+    max_missed_s: 2.0
   weapon:
     # CLAUDE.md Bolum 2.1: model_weights=null veya enabled_cameras=[]
     # oldugu surece modul devre disidir. Henuz egitilmis, hedefleri

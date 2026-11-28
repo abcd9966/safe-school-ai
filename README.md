@@ -3,10 +3,10 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-3 (`VEHICLE`, `CLIMB`, `PANIC`) tamamlandı.
-> Silah tespiti **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş,
-> hedefleri tutturan bir model yok — bkz. Silah tespiti bölümü). Bölüm 12.1'deki
-> kalan ek olaylar (`UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
+> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-4 (`VEHICLE`, `CLIMB`, `PANIC`,
+> `UNATTENDED`) tamamlandı. Silah tespiti **kodu** hazır ama **varsayılan olarak
+> kapalı** (henüz eğitilmiş, hedefleri tutturan bir model yok — bkz. Silah
+> tespiti bölümü). Bölüm 12.1'deki son ek olay (`SMOKE_FIRE`) sırada.
 
 ## Kurulum
 
@@ -163,6 +163,20 @@ benzer bir hız artışı yaratır, bu CLAUDE.md'nin açıkça işaret ettiği b
 yanlış alarm riskidir. Poz/takip verisiyle çalışır, tam kareye erişim
 gerekmez.
 
+### Sahipsiz bırakılmış nesne tespiti (`UNATTENDED`) — varsayılan olarak açık
+
+CLAUDE.md Bölüm 12.1, sıra 4. YOLO'nun hazır COCO sınıflarını (varsayılan:
+`backpack`, `handbag`, `suitcase`) kullanır. `VEHICLE`/`WEAPON` gibi tam
+kareye erişir, ama ikisinden farklı olarak kendi içinde basit bir konum
+yakınlığı eşleştirmesiyle (stok YOLO nesne ID'si vermediği için) "aynı nesne"
+sürekliliğini izler: bir nesne aynı konumda (`match_distance_ratio` içinde)
+en az `stationary_minutes` kalırsa VE o anda etrafında (`no_person_radius`
+içinde) kimse yoksa aday üretir. CLAUDE.md'nin işaret ettiği **çok yüksek**
+yanlış alarm riski (teneffüste yerde duran çantalar) nedeniyle yalnızca
+`zones` altında tanımlı bölgelerde VE okul saati **dışında** çalışır;
+varsayılan önem BİLGİ'dir. Bir nesne `max_missed_s`'den uzun süre
+görülmezse izlemesi bırakılır (sürenin sıfırdan başlaması gerekir).
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
@@ -215,8 +229,8 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
 - Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
-  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki kalan ek olaylar
-  (`UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki son ek olay
+  (`SMOKE_FIRE`) henüz yapılmadı.
 - `CLIMB`, çit hattını normal bir `zones` poligonu olarak kullanır (gerçek bir
   çizgi-geçiş testi değil, nokta-poligon testi); kullanıcı çiti ince bir poligon
   olarak çizmelidir.
@@ -228,6 +242,11 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
   bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz. Her
   kare için ayrı bir YOLO modeli (poz modelinden bağımsız) çalıştığından, bir
   kamerada hem `VEHICLE` hem `WEAPON` aktifse FPS düşer.
+- `UNATTENDED`, stok YOLO'nun vermediği nesne kimliğini basit bir konum
+  yakınlığı eşleştirmesiyle taklit eder (gerçek bir nesne takibi değildir);
+  iki ayrı çanta birbirine çok yakın bırakılırsa veya aynı çanta büyük bir
+  sıçrama ile hareket ederse yanlış eşleşebilir. `VEHICLE` ile aynı anda
+  etkinse (aynı `yolo11n.pt` modelini ayrı ayrı çalıştırdığından) FPS daha da düşer.
 - "Yanlış alarm olarak işaretlenen silah uyarısını zor negatif örneği olarak eğitim
   setine ekleme" (`CLAUDE.md` Bölüm 2.1) için panelde bir arayüz yoktur; bu elle
   yapılmalıdır.

@@ -9,6 +9,7 @@ from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventType, Severity
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.panic import PanicDetector
+from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
@@ -288,3 +289,65 @@ def test_pipeline_detects_panic_scatter(tmp_path: Path) -> None:
     event = new_events[0]
     assert event.event_type == EventType.PANIC
     assert event.severity == Severity.WARNING
+
+
+class _FakeStationaryObjectDetector:
+    """Her karede ayni yerde sabit duran bir sirt cantasi donen sahte dedektor."""
+
+    def detect(self, frame_image):  # noqa: ANN001 - test ikizi
+        return [
+            ObjectDetection(
+                label="backpack", confidence=0.9, x1=310.0, y1=230.0, x2=330.0, y2=250.0
+            )
+        ]
+
+
+def test_pipeline_detects_unattended_bag_after_school_hours(tmp_path: Path) -> None:
+    after_school = datetime(2026, 1, 1, 20, 0).timestamp()
+    frames = [
+        Frame(
+            image=np.zeros((480, 640, 3), dtype=np.uint8),
+            timestamp=after_school + t,
+            index=t,
+        )
+        for t in range(10)
+    ]
+    by_frame_index: dict[int, list] = {t: [] for t in range(10)}  # kimse yok
+
+    zone = ZoneConfig(
+        name="bahce",
+        camera_id="bahce_1",
+        polygon=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        active_hours="always",
+    )
+    unattended_detector = UnattendedDetector(
+        detector=_FakeStationaryObjectDetector(),
+        zones=[zone],
+        school_hours="08:00-17:00",
+        stationary_minutes=0.05,  # 3s, testi hizli tutmak icin
+        match_distance_ratio=0.05,
+        no_person_radius=0.15,
+        max_missed_s=2.0,
+        labels=["backpack", "handbag", "suitcase"],
+        keypoint_conf_threshold=0.3,
+    )
+
+    pipeline = Pipeline(
+        video_source=_FakeVideoSource(frames),
+        tracker=_FakeTracker(by_frame_index),
+        track_buffer=TrackBuffer(window_seconds=30.0),
+        detectors=[],
+        alert_manager=AlertManager(confirm_k=3, confirm_n=5, cooldown_s=30.0, timeout_min=15.0),
+        repository=Repository(create_session_factory(str(tmp_path / "test.db"))),
+        camera_id="bahce_1",
+        snapshot_dir=tmp_path / "snapshots",
+        unattended_detector=unattended_detector,
+    )
+
+    new_events = pipeline.run()
+
+    assert len(new_events) == 1
+    event = new_events[0]
+    assert event.event_type == EventType.UNATTENDED
+    assert event.severity == Severity.INFO
+    assert event.zone_name == "bahce"

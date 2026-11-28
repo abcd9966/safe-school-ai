@@ -44,6 +44,12 @@ VALID_CONFIG: dict = {
             "min_people": 4,
             "divergence_ratio": 0.6,
         },
+        "unattended": {
+            "stationary_minutes": 5.0,
+            "match_distance_ratio": 0.05,
+            "no_person_radius": 0.15,
+            "max_missed_s": 2.0,
+        },
     },
     "alerts": {"confirm_k": 3, "confirm_n": 5, "cooldown_s": 30, "timeout_min": 15},
     "privacy": {"blur_strength": 35, "save_clips": False},

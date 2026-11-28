@@ -119,6 +119,27 @@ class VehicleDetectorConfig(BaseModel):
     conf: float = Field(default=0.4, gt=0, le=1)
 
 
+class UnattendedDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 12.1, sira 4. Cok yuksek yanlis alarm riski nedeniyle
+    yalnizca secili bolgelerde VE okul saati DISINDA calisir (teneffuste
+    yerde duran canta/sirt cantasi normaldir ve bu saatlerde alarm uretmez).
+    """
+
+    model_weights: str = "yolo11n.pt"
+    conf: float = Field(default=0.4, gt=0, le=1)
+    labels: list[str] = Field(default_factory=lambda: ["backpack", "handbag", "suitcase"])
+    # Nesnenin "sabit" sayilmasi icin gereken minimum sure (dakika).
+    stationary_minutes: float = Field(gt=0)
+    # Ayni nesne sayilmasi icin ardisik karelerdeki konumlar arasi izin
+    # verilen en fazla mesafe ([0,1] normalize kare koordinatinda).
+    match_distance_ratio: float = Field(gt=0)
+    # Nesnenin etrafinda kimsenin olmamasi gereken yaricap ([0,1] normalize).
+    no_person_radius: float = Field(gt=0)
+    # Nesne bu kadar saniye tespit edilemezse (oklüzyon/flicker) izlemesi
+    # birakilir.
+    max_missed_s: float = Field(gt=0)
+
+
 class DetectorsConfig(BaseModel):
     fall: FallDetectorConfig
     fight: FightDetectorConfig
@@ -128,6 +149,7 @@ class DetectorsConfig(BaseModel):
     vehicle: VehicleDetectorConfig = Field(default_factory=VehicleDetectorConfig)
     climb: ClimbDetectorConfig
     panic: PanicDetectorConfig
+    unattended: UnattendedDetectorConfig
 
 
 class AlertsConfig(BaseModel):
