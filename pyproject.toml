@@ -49,6 +49,11 @@ dashboard = [
 storage = [
     "sqlalchemy>=2.0",
 ]
+# scripts/fetch_weapon_datasets.py icin; calisan sistemin bir parcasi degil,
+# tek seferlik veri hazirlama araci.
+data_fetch = [
+    "requests>=2.31",
+]
 full = [
     "safeschool[vision,api,dashboard,storage,onnx]",
 ]

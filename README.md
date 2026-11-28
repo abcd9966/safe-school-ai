@@ -128,6 +128,58 @@ raporunda mesafeye, ışığa ve zor negatif türüne göre ayrı kırılım var
 > setle gerçek bir YOLO ince-ayar döngüsüyle denendi — mekanizmanın çalıştığını
 > doğrular, gerçek bir silah dedektörü üretmez.
 
+#### Gerçek veri setleriyle deneme — bulgular
+
+`scripts/fetch_weapon_datasets.py`, ari-dasci/OD-WeaponDetection'dan (CLAUDE.md'de
+adı geçen Olmos ve ark. + Sohas veri setleri) gerçek görsel+etiketi indirip
+`train_weapon.py`'nin beklediği YOLO formatına dönüştürür:
+
+```bash
+pip install -e ".[data_fetch]"
+python scripts/fetch_weapon_datasets.py --output-dir data/raw/weapon_datasets
+python scripts/train_weapon.py \
+    --source data/raw/weapon_datasets/pistol_detection \
+    --source data/raw/weapon_datasets/knife_detection \
+    --source data/raw/weapon_datasets/sohas_flat \
+    --epochs 50
+```
+
+Bu üç alt kümeyi indirip gerçek bir 1-epoch eğitim döngüsüyle denedik (10.936
+görsel, 9.404 etiketli nesne) — mekanizma gerçek veriyle de çalışıyor
+(`best.pt`/`last.pt` üretildi). Ama veri kalitesi **sınıf bazında çok
+tutarsız**, bu yüzden hiçbiri doğrudan "sahaya hazır" değil:
+
+| Alt küme | Lisans | Kalite |
+|---|---|---|
+| `pistol_detection` (handgun, Olmos ve ark.) | CC BY 4.0 | **Düşük** — ağırlıklı olarak filigranlı (123RF) stüdyo stok fotoğrafı; dramatik ışık, poz verilmiş, siyah/beyaz arka plan. Gerçek CCTV görüntüsüyle hiç benzemiyor; model gerçek tabancayı değil "stüdyo/filigran" sinyalini öğrenme riski taşır. |
+| `knife_detection` | CC BY 4.0 | İyi — gerçek fotoğraf, ofis ortamında kişi bıçağı elinde tutarken çekilmiş (stok değil). |
+| `sohas_flat` (knife+pistol+zor negatifler) | CC BY 4.0 | **En iyi** — gerçek CCTV görüntüsü (video karesi, zaman damgalı), kişi koridorda yürürken silah/bıçak tutuyor. Zor negatif nesneler (telefon, banknot, kart, cüzdan) aynı görüntülerde zaten var; bunların kutuları etiketten bilerek çıkarıldı (confuser nesne ama silah etiketi yok). |
+
+**`long_gun` (pompalı/otomatik) sınıfı için hâlâ veri yok.** Tek bulduğumuz
+gerçekçi kaynak (`CostiCatargiu/Yolov12_WeaponDetection`, Roboflow üzerinden
+`WeaponDataset v11` + `NoGun v5`, 26.528 görsel) **"yalnızca araştırma amaçlı,
+ticari kullanım yasak"** lisansla ve yalnızca bir Roboflow hesabı/API anahtarıyla
+indirilebiliyor (anonim erişim 403 ile engelleniyor) — bu yüzden otomatik
+indirilemedi. İsteyen, hesap açıp şu adımları izleyebilir:
+
+1. `https://universe.roboflow.com/gundetectiondataset/weapondataset-oi2g3/dataset/11`
+   ve `.../nogun/dataset/5` adreslerinden (ücretsiz hesapla) YOLO formatında indir.
+2. `CostiCatargiu/Yolov12_WeaponDetection` deposundaki `DatasetLabels/` altındaki
+   düzeltilmiş etiketlerle Roboflow'dan gelenleri değiştir.
+3. `train_weapon.py --source` ile diğer kaynaklarla birlikte kullan — ama
+   **ticari/pilot kullanımdan önce** bu lisansla eğitilmiş ağırlıklar
+   araştırma-dışı bir kaynakla değiştirilmelidir.
+
+Ayrıca önerdiğimiz **ACF (Armed CCTV Footage)** veri seti artık erişilemez
+durumda — yalnızca deposu değil, `iCUBE-Laboratory` GitHub hesabının kendisi
+tamamen kaldırılmış (taşınma değil, kalıcı kayıp görünüyor).
+
+**Sonuç:** Mekanizma doğrulandı, ama CLAUDE.md Bölüm 2.1'in hedeflerini
+(recall ≥%85, precision ≥%90) tutturacak kalitede, özellikle **gerçekçi
+tabanca ve pompalı/otomatik silah** verisi hâlâ eksik. Modül bu veri
+boşluğu kapanmadan ve `scripts/evaluate.py` ile mesafe/ışık/zor-negatif
+kırılımlı bir değerlendirme geçmeden pilotta açılmamalıdır.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO
