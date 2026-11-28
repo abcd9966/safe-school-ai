@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from safeschool.analysis.geometry import bbox_aspect_ratio, torso_angle_degrees, vertical_drop_speed
 from scripts.make_synthetic import (
     calm_pair_sequence,
     climbing_sequence,
+    convergent_rush_sequence,
     crouching_sequence,
     crowd_sequence,
     fall_then_immobile_sequence,
     fight_sequence,
+    herd_walking_sequence,
+    panic_sequence,
     scattered_sequence,
     standing_sequence,
     walking_sequence,
@@ -139,6 +144,52 @@ def test_crowd_sequence_ends_clustered() -> None:
     centers_x = [(b.x1 + b.x2) / 2 for b in last_points]
     spread = max(centers_x) - min(centers_x)
     assert spread < 150.0  # toplanma sonrasi dar bir alanda
+
+
+def test_panic_sequence_speed_jumps_after_calm_phase() -> None:
+    sequences = panic_sequence(n_people=4, calm_s=0.5, panic_s=0.5)
+    track_id = next(iter(sequences))
+    obs_list = sequences[track_id]
+
+    calm_pair = obs_list[0], obs_list[1]
+    panic_pair = obs_list[-2], obs_list[-1]
+
+    calm_dist = abs(calm_pair[1].bbox.x1 - calm_pair[0].bbox.x1)
+    panic_dist = abs(panic_pair[1].bbox.x1 - panic_pair[0].bbox.x1)
+    assert calm_dist == pytest.approx(0.0, abs=1e-6)
+    assert panic_dist > 1.0
+
+
+def _foot_point(obs) -> tuple[float, float]:
+    left_ankle, right_ankle = obs.keypoints[15], obs.keypoints[16]
+    return ((left_ankle.x + right_ankle.x) / 2, (left_ankle.y + right_ankle.y) / 2)
+
+
+def test_panic_sequence_people_move_away_from_shared_center() -> None:
+    sequences = panic_sequence(n_people=4, center_x=320.0, center_y=240.0)
+    for obs_list in sequences.values():
+        first_foot = _foot_point(obs_list[0])
+        last_foot = _foot_point(obs_list[-1])
+        dist_first = math.hypot(first_foot[0] - 320.0, first_foot[1] - 240.0)
+        dist_last = math.hypot(last_foot[0] - 320.0, last_foot[1] - 240.0)
+        assert dist_last > dist_first
+
+
+def test_convergent_rush_sequence_people_move_toward_shared_center() -> None:
+    sequences = convergent_rush_sequence(n_people=4, center_x=320.0, center_y=240.0)
+    for obs_list in sequences.values():
+        first_foot = _foot_point(obs_list[0])
+        last_foot = _foot_point(obs_list[-1])
+        dist_first = math.hypot(first_foot[0] - 320.0, first_foot[1] - 240.0)
+        dist_last = math.hypot(last_foot[0] - 320.0, last_foot[1] - 240.0)
+        assert dist_last < dist_first
+
+
+def test_herd_walking_sequence_has_constant_speed() -> None:
+    obs_list = herd_walking_sequence(n_people=4)[1]
+    first_gap = obs_list[1].bbox.x1 - obs_list[0].bbox.x1
+    last_gap = obs_list[-1].bbox.x1 - obs_list[-2].bbox.x1
+    assert first_gap == pytest.approx(last_gap)
 
 
 def test_scattered_sequence_never_clusters() -> None:

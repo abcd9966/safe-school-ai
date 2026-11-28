@@ -8,6 +8,7 @@ import numpy as np
 from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventType, Severity
 from safeschool.analysis.detectors.fall import FallDetector
+from safeschool.analysis.detectors.panic import PanicDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
@@ -18,7 +19,7 @@ from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 from safeschool.vision.object_detector import ObjectDetection
 from safeschool.vision.weapon_detector import WeaponDetection
-from scripts.make_synthetic import fall_then_immobile_sequence, standing_sequence
+from scripts.make_synthetic import fall_then_immobile_sequence, panic_sequence, standing_sequence
 
 
 class _FakeVideoSource:
@@ -240,3 +241,50 @@ def test_pipeline_detects_vehicle_during_school_hours(tmp_path: Path) -> None:
     assert event.event_type == EventType.VEHICLE
     assert event.severity == Severity.WARNING
     assert event.zone_name == "bahce"
+
+
+def test_pipeline_detects_panic_scatter(tmp_path: Path) -> None:
+    sequences = panic_sequence(n_people=4, calm_s=1.5, panic_s=2.0)
+    track_a = next(iter(sequences))
+    timeline = sequences[track_a]
+
+    frames = [
+        Frame(
+            image=np.zeros((4, 4, 3), dtype=np.uint8),
+            timestamp=obs.timestamp,
+            index=obs.frame_index,
+        )
+        for obs in timeline
+    ]
+    by_frame_index: dict[int, list] = {obs.frame_index: [] for obs in timeline}
+    for obs_list in sequences.values():
+        for obs in obs_list:
+            by_frame_index[obs.frame_index].append(obs)
+
+    detector = PanicDetector(
+        reference_window_s=1.0,
+        speed_increase_ratio=3.0,
+        min_people=4,
+        divergence_ratio=0.6,
+        min_reference_speed=0.05,
+        bell_times=[],
+        bell_time_speed_multiplier=2.0,
+        keypoint_conf_threshold=0.3,
+    )
+    pipeline = Pipeline(
+        video_source=_FakeVideoSource(frames),
+        tracker=_FakeTracker(by_frame_index),
+        track_buffer=TrackBuffer(window_seconds=30.0),
+        detectors=[detector],
+        alert_manager=AlertManager(confirm_k=3, confirm_n=5, cooldown_s=30.0, timeout_min=15.0),
+        repository=Repository(create_session_factory(str(tmp_path / "test.db"))),
+        camera_id="bahce_1",
+        snapshot_dir=tmp_path / "snapshots",
+    )
+
+    new_events = pipeline.run()
+
+    assert len(new_events) == 1
+    event = new_events[0]
+    assert event.event_type == EventType.PANIC
+    assert event.severity == Severity.WARNING

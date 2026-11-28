@@ -3,10 +3,10 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-2 (`VEHICLE`, `CLIMB`) tamamlandı. Silah
-> tespiti **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
-> tutturan bir model yok — bkz. Silah tespiti bölümü). Bölüm 12.1'deki kalan ek
-> olaylar (`PANIC`, `UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
+> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-3 (`VEHICLE`, `CLIMB`, `PANIC`) tamamlandı.
+> Silah tespiti **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş,
+> hedefleri tutturan bir model yok — bkz. Silah tespiti bölümü). Bölüm 12.1'deki
+> kalan ek olaylar (`UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
 
 ## Kurulum
 
@@ -147,6 +147,22 @@ yükseliyor, ve ayak noktası bölge içinde. Topu almak için kısaca çite uza
 (yükselme yok veya eşiğin altında) bu yüzden `CLIMB` üretmez. Poz/takip verisiyle
 çalışır, tam kareye erişim gerekmez (diğer dört temel dedektörle aynı desen).
 
+### Ani dağılma / koşuşma tespiti (`PANIC`) — varsayılan olarak açık
+
+CLAUDE.md Bölüm 12.1, sıra 3. İki koşul **birlikte** gerekir: (1) takip edilen
+kişilerin ortalama hızında kısa bir referans penceresine
+(`detectors.panic.reference_window_s`) göre ani bir artış
+(`speed_increase_ratio` kat), VE (2) kişilerin hareket yönlerinin, anlık
+konumlarının ağırlık merkezinden **dışa doğru açılması**
+(`divergence_ratio`). Sadece hız artışı (hep beraber aynı yöne koşma) veya
+sadece yakınlaşma (aynı kapıya koşuşma) `PANIC` üretmez — CLAUDE.md'nin
+belirttiği "ortak bir noktadan dışa doğru açılma" imzası aranır. Zil
+saatlerinde (`bell_times`) eşik kasıtlı olarak yükseltilir
+(`bell_time_speed_multiplier`): teneffüs başlangıcı/bitişi doğal olarak
+benzer bir hız artışı yaratır, bu CLAUDE.md'nin açıkça işaret ettiği bir
+yanlış alarm riskidir. Poz/takip verisiyle çalışır, tam kareye erişim
+gerekmez.
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
@@ -200,10 +216,14 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
 - Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
   gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki kalan ek olaylar
-  (`PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+  (`UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
 - `CLIMB`, çit hattını normal bir `zones` poligonu olarak kullanır (gerçek bir
   çizgi-geçiş testi değil, nokta-poligon testi); kullanıcı çiti ince bir poligon
   olarak çizmelidir.
+- `PANIC`, belirli bir bölgeyle sınırlı değildir; kameradaki tüm aktif track'ler
+  üzerinden çalışır (CROWD ile aynı desen). Zil saatlerindeki yanlış alarm riskini
+  azaltmak için `bell_times` tanımlamak operatörün sorumluluğundadır; varsayılan
+  config'te boş bırakılmıştır.
 - `VEHICLE` araçları takip etmez (track ID yok); aynı bölgede süren bir giriş tek
   bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz. Her
   kare için ayrı bir YOLO modeli (poz modelinden bağımsız) çalıştığından, bir

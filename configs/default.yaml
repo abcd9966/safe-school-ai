@@ -45,6 +45,18 @@ detectors:
     # (sure/yukseklik esiginin altinda kalir) elemek icin ikisi birlikte.
     min_duration_s: 1.0
     min_rise_ratio: 0.5
+  panic:
+    # CLAUDE.md Bolum 12.1, sira 3: ortalama hizda ani artis (son 1s'nin
+    # ondeki 1s'ye orani >= 3x) VE kisilerin >= %60'inin ortak merkezden
+    # disa dogru hareket etmesi birlikte gerekir. Zil saatlerinde esik
+    # 2x yukseltilir (teneffus kosusmasi panikle karismamali).
+    reference_window_s: 1.0
+    speed_increase_ratio: 3.0
+    min_people: 4
+    divergence_ratio: 0.6
+    min_reference_speed: 0.05
+    bell_times: []
+    bell_time_speed_multiplier: 2.0
   weapon:
     # CLAUDE.md Bolum 2.1: model_weights=null veya enabled_cameras=[]
     # oldugu surece modul devre disidir. Henuz egitilmis, hedefleri

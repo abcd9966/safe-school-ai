@@ -91,6 +91,25 @@ class WeaponDetectorConfig(BaseModel):
     enabled_cameras: list[str] = Field(default_factory=list)
 
 
+class PanicDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 12.1, sira 3. Ortalama hizda ani artis VE hareketin
+    ortak bir merkezden disa dogru acilmasi birlikte aranir; sadece hiz
+    artisi (hep beraber ayni yone kosma) veya sadece yakinlasma (ayni
+    kapiya kosusma) PANIC uretmez."""
+
+    reference_window_s: float = Field(gt=0)
+    speed_increase_ratio: float = Field(gt=1.0)
+    min_people: int = Field(gt=0)
+    divergence_ratio: float = Field(gt=0, le=1.0)
+    # Referans hiz sifira cok yakinsa (tam durma), oranin anlamsizca
+    # sonsuza gitmesini onlemek icin kullanilan taban deger.
+    min_reference_speed: float = Field(default=0.05, gt=0)
+    # Zil saatlerinde (teneffus baslangici/bitisi) esik kasitli olarak
+    # yukseltilir: oyun/kosusma panikle karismamali (CLAUDE.md).
+    bell_times: list[str] = Field(default_factory=list)
+    bell_time_speed_multiplier: float = Field(default=1.5, gt=1.0)
+
+
 class VehicleDetectorConfig(BaseModel):
     """CLAUDE.md Bolum 12.1, sira 1. Hazir COCO siniflarini (car, truck,
     motorcycle, bus) kullanir; ozel egitim gerekmez, bu yuzden (WEAPON'in
@@ -108,6 +127,7 @@ class DetectorsConfig(BaseModel):
     weapon: WeaponDetectorConfig = Field(default_factory=WeaponDetectorConfig)
     vehicle: VehicleDetectorConfig = Field(default_factory=VehicleDetectorConfig)
     climb: ClimbDetectorConfig
+    panic: PanicDetectorConfig
 
 
 class AlertsConfig(BaseModel):

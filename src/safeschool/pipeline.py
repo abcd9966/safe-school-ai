@@ -30,6 +30,7 @@ from safeschool.analysis.detectors.crowd import CrowdDetector
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
 from safeschool.analysis.detectors.intrusion import IntrusionDetector
+from safeschool.analysis.detectors.panic import PanicDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
@@ -69,6 +70,7 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
         config.detectors.fight.window_s + margin,
         config.detectors.crowd.rise_window_s + margin,
         config.detectors.climb.min_duration_s + margin,
+        2 * config.detectors.panic.reference_window_s + margin,
     )
 
 
@@ -105,6 +107,16 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             zones=zones_for_camera,
             min_duration_s=config.detectors.climb.min_duration_s,
             min_rise_ratio=config.detectors.climb.min_rise_ratio,
+            keypoint_conf_threshold=conf_th,
+        ),
+        PanicDetector(
+            reference_window_s=config.detectors.panic.reference_window_s,
+            speed_increase_ratio=config.detectors.panic.speed_increase_ratio,
+            min_people=config.detectors.panic.min_people,
+            divergence_ratio=config.detectors.panic.divergence_ratio,
+            min_reference_speed=config.detectors.panic.min_reference_speed,
+            bell_times=config.detectors.panic.bell_times,
+            bell_time_speed_multiplier=config.detectors.panic.bell_time_speed_multiplier,
             keypoint_conf_threshold=conf_th,
         ),
     ]

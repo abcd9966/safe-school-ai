@@ -449,6 +449,137 @@ def scattered_sequence(
     return sequences
 
 
+def panic_sequence(
+    n_people: int = 8,
+    fps: float = 15.0,
+    calm_s: float = 1.0,
+    panic_s: float = 1.0,
+    center_x: float = 320.0,
+    center_y: float = 240.0,
+    calm_radius: float = 50.0,
+    panic_speed_px_s: float = 300.0,
+    height: float = 150.0,
+) -> dict[int, list[PersonObservation]]:
+    """Once sakin dururken aniden ortak bir merkezden disa dogru kosusma
+    (PANIC pozitif, CLAUDE.md Bolum 12.1 sira 3)."""
+    dt = 1.0 / fps
+    calm_frames = int(calm_s * fps)
+    panic_frames = int(panic_s * fps)
+
+    sequences: dict[int, list[PersonObservation]] = {}
+    for person in range(n_people):
+        track_id = person + 1
+        angle = 2 * math.pi * person / n_people
+        start_x = center_x + math.cos(angle) * calm_radius
+        start_y = center_y + math.sin(angle) * calm_radius * 0.5
+        dir_x, dir_y = math.cos(angle), math.sin(angle) * 0.5
+        norm = math.hypot(dir_x, dir_y) or 1.0
+        dir_x, dir_y = dir_x / norm, dir_y / norm
+
+        observations: list[PersonObservation] = []
+        frame_index = 0
+        for i in range(calm_frames):
+            t = i * dt
+            observations.append(
+                _make_observation(track_id, "standing", start_x, start_y, height, t, frame_index)
+            )
+            frame_index += 1
+
+        for i in range(panic_frames):
+            elapsed = i * dt
+            t = calm_frames * dt + elapsed
+            x = start_x + dir_x * panic_speed_px_s * elapsed
+            y = start_y + dir_y * panic_speed_px_s * elapsed
+            observations.append(
+                _make_observation(track_id, "standing", x, y, height, t, frame_index)
+            )
+            frame_index += 1
+
+        sequences[track_id] = observations
+    return sequences
+
+
+def herd_walking_sequence(
+    n_people: int = 8,
+    fps: float = 15.0,
+    duration_s: float = 2.0,
+    start_x: float = 100.0,
+    start_y: float = 240.0,
+    spacing: float = 40.0,
+    speed_px_s: float = 60.0,
+    height: float = 150.0,
+) -> dict[int, list[PersonObservation]]:
+    """Herkes bastan sona ayni yonde, sabit hizda yuruyor (PANIC negatif:
+    ani hiz artisi yok)."""
+    dt = 1.0 / fps
+    n_frames = int(duration_s * fps)
+    sequences: dict[int, list[PersonObservation]] = {}
+    for person in range(n_people):
+        track_id = person + 1
+        y = start_y + (person - n_people / 2) * spacing
+        observations = []
+        for i in range(n_frames):
+            t = i * dt
+            x = start_x + speed_px_s * t
+            observations.append(_make_observation(track_id, "standing", x, y, height, t, i))
+        sequences[track_id] = observations
+    return sequences
+
+
+def convergent_rush_sequence(
+    n_people: int = 8,
+    fps: float = 15.0,
+    calm_s: float = 1.0,
+    rush_s: float = 1.0,
+    center_x: float = 320.0,
+    center_y: float = 240.0,
+    calm_radius: float = 150.0,
+    rush_speed_px_s: float = 50.0,
+    height: float = 150.0,
+) -> dict[int, list[PersonObservation]]:
+    """Once sakin dururken aniden TEK bir merkeze (ornek: ayni cikis
+    kapisina) dogru kosma (PANIC negatif: hiz artisi var ama disa dogru
+    acilma yok, tersine merkeze yakinlasma var). `rush_speed_px_s`,
+    kisilerin merkezi gecip karsi tarafa savrulmasini (bu durumda son
+    konum merkeze gore yanlislikla "disa dogru" gibi olculur) onlemek
+    icin `calm_radius`'u asmayacak kadar dusuk tutulur."""
+    dt = 1.0 / fps
+    calm_frames = int(calm_s * fps)
+    rush_frames = int(rush_s * fps)
+
+    sequences: dict[int, list[PersonObservation]] = {}
+    for person in range(n_people):
+        track_id = person + 1
+        angle = 2 * math.pi * person / n_people
+        start_x = center_x + math.cos(angle) * calm_radius
+        start_y = center_y + math.sin(angle) * calm_radius * 0.5
+        dir_x, dir_y = -math.cos(angle), -math.sin(angle) * 0.5
+        norm = math.hypot(dir_x, dir_y) or 1.0
+        dir_x, dir_y = dir_x / norm, dir_y / norm
+
+        observations: list[PersonObservation] = []
+        frame_index = 0
+        for i in range(calm_frames):
+            t = i * dt
+            observations.append(
+                _make_observation(track_id, "standing", start_x, start_y, height, t, frame_index)
+            )
+            frame_index += 1
+
+        for i in range(rush_frames):
+            elapsed = i * dt
+            t = calm_frames * dt + elapsed
+            x = start_x + dir_x * rush_speed_px_s * elapsed
+            y = start_y + dir_y * rush_speed_px_s * elapsed
+            observations.append(
+                _make_observation(track_id, "standing", x, y, height, t, frame_index)
+            )
+            frame_index += 1
+
+        sequences[track_id] = observations
+    return sequences
+
+
 _SCENARIOS = {
     "standing": lambda: {1: standing_sequence()},
     "walking": lambda: {1: walking_sequence()},
@@ -460,6 +591,9 @@ _SCENARIOS = {
     "calm-pair": calm_pair_sequence,
     "crowd": crowd_sequence,
     "scattered": scattered_sequence,
+    "panic": panic_sequence,
+    "herd-walking": herd_walking_sequence,
+    "convergent-rush": convergent_rush_sequence,
 }
 
 

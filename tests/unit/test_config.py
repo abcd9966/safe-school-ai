@@ -38,6 +38,12 @@ VALID_CONFIG: dict = {
         "crowd": {"min_people": 8, "radius": 1.5, "rise_window_s": 10},
         "intrusion": {"min_dwell_s": 2.0},
         "climb": {"min_duration_s": 1.0, "min_rise_ratio": 0.5},
+        "panic": {
+            "reference_window_s": 1.0,
+            "speed_increase_ratio": 3.0,
+            "min_people": 4,
+            "divergence_ratio": 0.6,
+        },
     },
     "alerts": {"confirm_k": 3, "confirm_n": 5, "cooldown_s": 30, "timeout_min": 15},
     "privacy": {"blur_strength": 35, "save_clips": False},
