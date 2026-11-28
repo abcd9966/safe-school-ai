@@ -77,6 +77,12 @@ detectors:
     conf: 0.5
     crop_size_ratio: 0.5
     enabled_cameras: []
+  smoke_fire:
+    # CLAUDE.md Bolum 12.1, sira 5: hazir YOLO bunu bilmiyor, D-Fire gibi
+    # acik bir veri setiyle (lisansi kontrol edilerek) egitilmis ozel bir
+    # model gerekir. model_weights=null oldugu surece devre disidir.
+    model_weights: null
+    conf: 0.5
   vehicle:
     # CLAUDE.md Bolum 12.1, sira 1: hazir COCO siniflari (car, truck,
     # motorcycle, bus) kullanir, ozel egitim gerekmez -- bu yuzden

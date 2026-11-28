@@ -110,6 +110,15 @@ class PanicDetectorConfig(BaseModel):
     bell_time_speed_multiplier: float = Field(default=1.5, gt=1.0)
 
 
+class SmokeFireDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 12.1, sira 5. `model_weights=None` oldugu surece
+    modul devre disidir (varsayilan): D-Fire gibi acik bir veri setiyle
+    (lisansi kontrol edilerek) egitilmis bir model olmadan pilotta acilmaz."""
+
+    model_weights: str | None = None
+    conf: float = Field(default=0.5, gt=0, le=1)
+
+
 class VehicleDetectorConfig(BaseModel):
     """CLAUDE.md Bolum 12.1, sira 1. Hazir COCO siniflarini (car, truck,
     motorcycle, bus) kullanir; ozel egitim gerekmez, bu yuzden (WEAPON'in
@@ -146,6 +155,7 @@ class DetectorsConfig(BaseModel):
     crowd: CrowdDetectorConfig
     intrusion: IntrusionDetectorConfig
     weapon: WeaponDetectorConfig = Field(default_factory=WeaponDetectorConfig)
+    smoke_fire: SmokeFireDetectorConfig = Field(default_factory=SmokeFireDetectorConfig)
     vehicle: VehicleDetectorConfig = Field(default_factory=VehicleDetectorConfig)
     climb: ClimbDetectorConfig
     panic: PanicDetectorConfig

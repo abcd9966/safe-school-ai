@@ -31,6 +31,7 @@ from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
 from safeschool.analysis.detectors.intrusion import IntrusionDetector
 from safeschool.analysis.detectors.panic import PanicDetector
+from safeschool.analysis.detectors.smoke_fire import SmokeFireDetector
 from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
@@ -41,6 +42,7 @@ from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 from safeschool.vision.object_detector import YoloObjectDetector
 from safeschool.vision.pose_detector import PersonObservation
+from safeschool.vision.smoke_fire_detector import YoloSmokeFireDetector
 from safeschool.vision.tracker import PoseTracker
 from safeschool.vision.weapon_detector import YoloWeaponDetector
 
@@ -139,6 +141,21 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
     )
 
 
+def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | None:
+    """SMOKE_FIRE modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 12.1):
+    yalnizca bir model agirligi tanimliysa kurulur. WEAPON'in aksine belirli
+    kameralara kisitlanmaz (yangin herhangi bir kamerada olusabilir)."""
+    smoke_fire_config = config.detectors.smoke_fire
+    if smoke_fire_config.model_weights is None:
+        return None
+
+    return SmokeFireDetector(
+        detector=YoloSmokeFireDetector(
+            weights=smoke_fire_config.model_weights, conf=smoke_fire_config.conf
+        )
+    )
+
+
 def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleDetector | None:
     """VEHICLE, bu kamera icin tanimli bolge yoksa kurulmaz (gereksiz
     YOLO modeli yuklenmez)."""
@@ -193,6 +210,7 @@ class Pipeline:
         weapon_detector: WeaponDetector | None = None,
         vehicle_detector: VehicleDetector | None = None,
         unattended_detector: UnattendedDetector | None = None,
+        smoke_fire_detector: SmokeFireDetector | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -206,6 +224,7 @@ class Pipeline:
         self._weapon_detector = weapon_detector
         self._vehicle_detector = vehicle_detector
         self._unattended_detector = unattended_detector
+        self._smoke_fire_detector = smoke_fire_detector
 
         self._first_frame_timestamp: float | None = None
         self._last_frame_timestamp: float | None = None
@@ -256,6 +275,7 @@ class Pipeline:
             weapon_detector=build_weapon_detector(config, source.id),
             vehicle_detector=build_vehicle_detector(config, source.id),
             unattended_detector=build_unattended_detector(config, source.id),
+            smoke_fire_detector=build_smoke_fire_detector(config),
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -312,6 +332,13 @@ class Pipeline:
             candidates.extend(
                 self._unattended_detector.evaluate_frame(
                     observations, frame.image, camera_id=self._camera_id, now=frame.timestamp
+                )
+            )
+
+        if self._smoke_fire_detector is not None:
+            candidates.extend(
+                self._smoke_fire_detector.evaluate_frame(
+                    frame.image, camera_id=self._camera_id, now=frame.timestamp
                 )
             )
 

@@ -9,6 +9,7 @@ from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventType, Severity
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.panic import PanicDetector
+from safeschool.analysis.detectors.smoke_fire import SmokeFireDetector
 from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
@@ -19,6 +20,7 @@ from safeschool.pipeline import Pipeline
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 from safeschool.vision.object_detector import ObjectDetection
+from safeschool.vision.smoke_fire_detector import SmokeFireDetection
 from safeschool.vision.weapon_detector import WeaponDetection
 from scripts.make_synthetic import fall_then_immobile_sequence, panic_sequence, standing_sequence
 
@@ -351,3 +353,52 @@ def test_pipeline_detects_unattended_bag_after_school_hours(tmp_path: Path) -> N
     assert event.event_type == EventType.UNATTENDED
     assert event.severity == Severity.INFO
     assert event.zone_name == "bahce"
+
+
+class _FakeSmokeFireDetector:
+    """Her karede 'yangin var' donen sahte dedektor (model agirligi gerekmez)."""
+
+    def detect(self, frame_image):  # noqa: ANN001 - test ikizi
+        return [SmokeFireDetection(label="fire", confidence=0.9, x1=1.0, y1=1.0, x2=2.0, y2=2.0)]
+
+
+def test_pipeline_detects_smoke_fire_and_writes_critical_event(tmp_path: Path) -> None:
+    observations = standing_sequence(duration_s=1.0)
+    frames = [
+        Frame(
+            image=np.zeros((480, 640, 3), dtype=np.uint8),
+            timestamp=obs.timestamp,
+            index=obs.frame_index,
+        )
+        for obs in observations
+    ]
+    by_frame_index = {obs.frame_index: [] for obs in observations}
+
+    smoke_fire_detector = SmokeFireDetector(detector=_FakeSmokeFireDetector())
+
+    pipeline = Pipeline(
+        video_source=_FakeVideoSource(frames),
+        tracker=_FakeTracker(by_frame_index),
+        track_buffer=TrackBuffer(window_seconds=30.0),
+        detectors=[],
+        alert_manager=AlertManager(confirm_k=3, confirm_n=5, cooldown_s=30.0, timeout_min=15.0),
+        repository=Repository(create_session_factory(str(tmp_path / "test.db"))),
+        camera_id="bahce_1",
+        snapshot_dir=tmp_path / "snapshots",
+        smoke_fire_detector=smoke_fire_detector,
+    )
+
+    new_events = pipeline.run()
+
+    assert len(new_events) == 1
+    event = new_events[0]
+    assert event.event_type == EventType.SMOKE_FIRE
+    assert event.severity == Severity.CRITICAL
+
+
+def test_pipeline_smoke_fire_detector_disabled_by_default(tmp_path: Path) -> None:
+    observations = standing_sequence(duration_s=1.0)
+    pipeline = _build_pipeline(tmp_path, observations)  # smoke_fire_detector=None (varsayilan)
+
+    new_events = pipeline.run()
+    assert new_events == []

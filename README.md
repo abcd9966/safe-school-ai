@@ -3,10 +3,10 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-4 (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`) tamamlandı. Silah tespiti **kodu** hazır ama **varsayılan olarak
-> kapalı** (henüz eğitilmiş, hedefleri tutturan bir model yok — bkz. Silah
-> tespiti bölümü). Bölüm 12.1'deki son ek olay (`SMOKE_FIRE`) sırada.
+> **Durum:** Faz 0–10 + Bölüm 12.1'in tamamı (`VEHICLE`, `CLIMB`, `PANIC`,
+> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı. Silah tespiti ve duman/alev tespiti
+> **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
+> tutturan bir model yok — bkz. ilgili bölümler).
 
 ## Kurulum
 
@@ -177,6 +177,41 @@ yanlış alarm riski (teneffüste yerde duran çantalar) nedeniyle yalnızca
 varsayılan önem BİLGİ'dir. Bir nesne `max_missed_s`'den uzun süre
 görülmezse izlemesi bırakılır (sürenin sıfırdan başlaması gerekir).
 
+### Duman/alev tespiti (`SMOKE_FIRE`) — varsayılan olarak kapalı
+
+CLAUDE.md Bölüm 12.1, sıra 5. Kod hazır (`vision/smoke_fire_detector.py`,
+`analysis/detectors/smoke_fire.py`) ama `configs/default.yaml`'da
+`detectors.smoke_fire.model_weights: null` olduğu için **çalışma zamanında
+devre dışıdır** — hazır YOLO sınıfları duman/alevi bilmez, D-Fire gibi açık
+bir veri setiyle (lisansı kullanmadan önce kontrol edilir) özel eğitilmiş bir
+model gerekir. `WEAPON`'ın aksine belirli kameralara kısıtlı değildir (yangin
+herhangi bir kamerada oluşabilir) ve bölge/saat kısıtı yoktur. Diğer naif
+dedektörlerle (VEHICLE, WEAPON) aynı desende çalışır: CLAUDE.md'nin istediği
+"birkaç saniyelik süreklilik" kontrolü ayrıca kodlanmaz, `alerts.confirm_k`/
+`confirm_n` zamansal doğrulaması bunu zaten sağlar. Önem her zaman KRİTİK'tir
+(insan doğrulamasıyla — sistem kendisi 112 aramaz). Açmak için:
+
+```yaml
+detectors:
+  smoke_fire:
+    model_weights: smoke_fire.pt
+```
+
+Eğitim (kendi YOLO-formatında veri setinizle):
+
+```bash
+python scripts/train_smoke_fire.py --source path/to/dfire_dataset \
+    --hard-negatives path/to/hard_negatives --epochs 50
+```
+
+Zor negatif klasörü (buhar, toz, gün batımı, kırmızı/sarı nesneler —
+CLAUDE.md'nin işaret ettiği karışabilecek durumlar) olmadan model sahaya
+çıkmaz.
+
+> Not: `scripts/train_smoke_fire.py`, küçük sentetik (gerçek duman/alev
+> içermeyen) bir örnek setle gerçek bir YOLO ince-ayar döngüsüyle denendi —
+> mekanizmanın çalıştığını doğrular, gerçek bir duman/alev dedektörü üretmez.
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
@@ -228,9 +263,8 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 ## Bilinen sınırlamalar
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
-- Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
-  gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki son ek olay
-  (`SMOKE_FIRE`) henüz yapılmadı.
+- Silah ve duman/alev tespiti kodu var ama varsayılan olarak kapalı (bkz. ilgili
+  bölümler); gerçek bir model olmadan test edilmedi.
 - `CLIMB`, çit hattını normal bir `zones` poligonu olarak kullanır (gerçek bir
   çizgi-geçiş testi değil, nokta-poligon testi); kullanıcı çiti ince bir poligon
   olarak çizmelidir.
@@ -250,6 +284,10 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 - "Yanlış alarm olarak işaretlenen silah uyarısını zor negatif örneği olarak eğitim
   setine ekleme" (`CLAUDE.md` Bölüm 2.1) için panelde bir arayüz yoktur; bu elle
   yapılmalıdır.
+- `SMOKE_FIRE` belirli bir bölgeyle sınırlı değildir (yangın her yerde olabilir);
+  bir kamerada aynı anda birden çok ayrı yangın kaynağı olsa bile tüm tespitler
+  aynı alarm anahtarı altında (bölge/track ayrımı olmadan) tek bir olay dizisi
+  olarak ele alınır.
 - Panelin "Canlı" sayfası gerçek zamanlı video akışı göstermez; API→SQLite üzerinden
   en güncel olayları okur. Gerçek kamera önizlemesi için `scripts/run_pipeline.py --show`
   kullanılır.
