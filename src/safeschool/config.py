@@ -67,6 +67,17 @@ class IntrusionDetectorConfig(BaseModel):
     min_dwell_s: float = Field(gt=0)
 
 
+class ClimbDetectorConfig(BaseModel):
+    """CLAUDE.md Bolum 12.1, sira 2. Cit hatti, var olan `zones` poligonlarindan
+    biri (ince bir poligon olarak cizilebilir). `min_duration_s`/
+    `min_rise_ratio`, topu almak icin cite kisaca uzanmayla gercek
+    tirmanmayi ayirmak icin kullanilir."""
+
+    min_duration_s: float = Field(gt=0)
+    # Ayak noktasinin bbox yuksekligine gore normalize toplam yukselme orani.
+    min_rise_ratio: float = Field(gt=0)
+
+
 class WeaponDetectorConfig(BaseModel):
     """CLAUDE.md Bolum 2.1. `model_weights=None` veya `enabled_cameras=[]`
     oldugu surece modul devre disidir (varsayilan): henuz egitilmis,
@@ -96,6 +107,7 @@ class DetectorsConfig(BaseModel):
     intrusion: IntrusionDetectorConfig
     weapon: WeaponDetectorConfig = Field(default_factory=WeaponDetectorConfig)
     vehicle: VehicleDetectorConfig = Field(default_factory=VehicleDetectorConfig)
+    climb: ClimbDetectorConfig
 
 
 class AlertsConfig(BaseModel):

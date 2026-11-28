@@ -39,6 +39,12 @@ detectors:
     rise_window_s: 10
   intrusion:
     min_dwell_s: 2.0
+  climb:
+    # CLAUDE.md Bolum 12.1, sira 2. Cit hatti `zones` altinda ince bir
+    # poligon olarak tanimlanir. Topu almak icin kisaca cite uzanmayi
+    # (sure/yukseklik esiginin altinda kalir) elemek icin ikisi birlikte.
+    min_duration_s: 1.0
+    min_rise_ratio: 0.5
   weapon:
     # CLAUDE.md Bolum 2.1: model_weights=null veya enabled_cameras=[]
     # oldugu surece modul devre disidir. Henuz egitilmis, hedefleri

@@ -5,6 +5,7 @@ import pytest
 from safeschool.analysis.geometry import bbox_aspect_ratio, torso_angle_degrees, vertical_drop_speed
 from scripts.make_synthetic import (
     calm_pair_sequence,
+    climbing_sequence,
     crouching_sequence,
     crowd_sequence,
     fall_then_immobile_sequence,
@@ -38,6 +39,29 @@ def test_crouching_sequence_stays_upright_and_narrow() -> None:
     for obs in obs_list:
         assert torso_angle_degrees(obs, MIN_CONF) == pytest.approx(0.0, abs=1e-6)
         assert bbox_aspect_ratio(obs.bbox) < 1.0
+
+
+def test_climbing_sequence_wrists_above_head_and_foot_rises() -> None:
+    obs_list = climbing_sequence(duration_s=1.0, rise_px_s=80.0)
+    first, last = obs_list[0], obs_list[-1]
+
+    nose_y = first.keypoints[0].y
+    left_wrist_y = first.keypoints[9].y
+    right_wrist_y = first.keypoints[10].y
+    assert left_wrist_y < nose_y
+    assert right_wrist_y < nose_y
+
+    # Ayak noktasi (bilek ortalamasi degil, ankle keypoint'leri) zamanla yukseliyor.
+    first_ankle_y = (first.keypoints[15].y + first.keypoints[16].y) / 2
+    last_ankle_y = (last.keypoints[15].y + last.keypoints[16].y) / 2
+    assert last_ankle_y < first_ankle_y
+
+
+def test_climbing_sequence_with_zero_rise_stays_at_same_height() -> None:
+    obs_list = climbing_sequence(duration_s=1.0, rise_px_s=0.0)
+    first_ankle_y = (obs_list[0].keypoints[15].y + obs_list[0].keypoints[16].y) / 2
+    last_ankle_y = (obs_list[-1].keypoints[15].y + obs_list[-1].keypoints[16].y) / 2
+    assert last_ankle_y == pytest.approx(first_ankle_y)
 
 
 def test_fall_then_immobile_sequence_ends_flat_and_wide() -> None:

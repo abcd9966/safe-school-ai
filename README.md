@@ -3,10 +3,10 @@
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
-> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1 (`VEHICLE`) tamamlandı. Silah tespiti
-> **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
+> **Durum:** Faz 0–10 + Bölüm 12.1 sıra 1-2 (`VEHICLE`, `CLIMB`) tamamlandı. Silah
+> tespiti **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
 > tutturan bir model yok — bkz. Silah tespiti bölümü). Bölüm 12.1'deki kalan ek
-> olaylar (`CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
+> olaylar (`PANIC`, `UNATTENDED`, `SMOKE_FIRE`) sırayla yapılıyor.
 
 ## Kurulum
 
@@ -137,6 +137,16 @@ içinde bir araç girerse `VEHICLE` (UYARI) üretir. Bölgesi olmayan kameralard
 modül hiç çalışmaz (gereksiz bir YOLO modeli yüklenmez). Servis/teslimat araçları
 için izinli saat ya da ayrı bir bölge tanımlamak operatörün sorumluluğundadır.
 
+### Tırmanma tespiti (`CLIMB`) — varsayılan olarak açık
+
+CLAUDE.md Bölüm 12.1, sıra 2. Çit hattı, var olan `zones` poligonlarından biri
+olarak tanımlanır (ince bir poligon çizilerek). Şu üç koşulun **tümü** gerekir:
+bilekler baş seviyesinin üstünde, ayak noktası `detectors.climb.min_duration_s`
+süresince bbox yüksekliğine göre normalize en az `min_rise_ratio` kadar
+yükseliyor, ve ayak noktası bölge içinde. Topu almak için kısaca çite uzanma
+(yükselme yok veya eşiğin altında) bu yüzden `CLIMB` üretmez. Poz/takip verisiyle
+çalışır, tam kareye erişim gerekmez (diğer dört temel dedektörle aynı desen).
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
@@ -190,7 +200,10 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
 - Silah tespiti kodu var ama varsayılan olarak kapalı (bkz. Silah tespiti bölümü);
   gerçek bir model olmadan test edilmedi. Bölüm 12.1'deki kalan ek olaylar
-  (`CLIMB`, `PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+  (`PANIC`, `UNATTENDED`, `SMOKE_FIRE`) henüz yapılmadı.
+- `CLIMB`, çit hattını normal bir `zones` poligonu olarak kullanır (gerçek bir
+  çizgi-geçiş testi değil, nokta-poligon testi); kullanıcı çiti ince bir poligon
+  olarak çizmelidir.
 - `VEHICLE` araçları takip etmez (track ID yok); aynı bölgede süren bir giriş tek
   bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz. Her
   kare için ayrı bir YOLO modeli (poz modelinden bağımsız) çalıştığından, bir

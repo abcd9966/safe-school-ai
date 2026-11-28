@@ -25,6 +25,7 @@ import numpy as np
 from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import Event
 from safeschool.analysis.detectors.base import BaseDetector
+from safeschool.analysis.detectors.climb import ClimbDetector
 from safeschool.analysis.detectors.crowd import CrowdDetector
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
@@ -67,6 +68,7 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
         config.detectors.intrusion.min_dwell_s + margin,
         config.detectors.fight.window_s + margin,
         config.detectors.crowd.rise_window_s + margin,
+        config.detectors.climb.min_duration_s + margin,
     )
 
 
@@ -97,6 +99,12 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             wrist_speed=config.detectors.fight.wrist_speed,
             min_duration_s=config.detectors.fight.min_duration_s,
             window_s=config.detectors.fight.window_s,
+            keypoint_conf_threshold=conf_th,
+        ),
+        ClimbDetector(
+            zones=zones_for_camera,
+            min_duration_s=config.detectors.climb.min_duration_s,
+            min_rise_ratio=config.detectors.climb.min_rise_ratio,
             keypoint_conf_threshold=conf_th,
         ),
     ]

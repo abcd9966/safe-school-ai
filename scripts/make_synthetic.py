@@ -179,6 +179,50 @@ def crouching_sequence(
     ]
 
 
+def climbing_sequence(
+    track_id: int = 1,
+    duration_s: float = 2.0,
+    fps: float = 15.0,
+    center_x: float = 320.0,
+    start_foot_y: float = 300.0,
+    rise_px_s: float = 80.0,
+    height: float = 200.0,
+) -> list[PersonObservation]:
+    """Bilekler bas seviyesinin ustunde VE ayak noktasi zamanla yukseliyor
+    (tirmanma, CLAUDE.md Bolum 12.1 sira 2). `rise_px_s=0` ile ayni fonksiyon,
+    bilekler yukarida ama yukselme olmayan (topu almak icin uzanma) CLIMB
+    negatif senaryosunu da uretir."""
+    dt = 1.0 / fps
+    n_frames = int(duration_s * fps)
+    observations: list[PersonObservation] = []
+    for i in range(n_frames):
+        t = i * dt
+        foot_y = start_foot_y - rise_px_s * t
+        kp_dict = _pose_keypoints("standing", center_x, foot_y, height)
+        nose_y = kp_dict["nose"][1]
+        # Bilekleri bas seviyesinin ustune tasi (cite tutunma/tirmanma durusu).
+        lw = kp_dict["left_wrist"]
+        rw = kp_dict["right_wrist"]
+        kp_dict["left_wrist"] = (lw[0], nose_y - 0.05 * height, 0.85)
+        kp_dict["right_wrist"] = (rw[0], nose_y - 0.05 * height, 0.85)
+
+        keypoints = tuple(Keypoint(*kp_dict[name]) for name in COCO_KEYPOINT_NAMES)
+        bbox = _bbox_from_keypoints(kp_dict, pad=height * 0.05)
+        observations.append(
+            PersonObservation(
+                track_id=track_id,
+                bbox=bbox,
+                keypoints=keypoints,
+                score=0.9,
+                timestamp=t,
+                frame_index=i,
+                frame_width=DEFAULT_FRAME_WIDTH,
+                frame_height=DEFAULT_FRAME_HEIGHT,
+            )
+        )
+    return observations
+
+
 def fall_then_immobile_sequence(
     track_id: int = 1,
     fps: float = 15.0,
@@ -410,6 +454,8 @@ _SCENARIOS = {
     "walking": lambda: {1: walking_sequence()},
     "crouching": lambda: {1: crouching_sequence()},
     "fall-immobile": lambda: {1: fall_then_immobile_sequence()},
+    "climbing": lambda: {1: climbing_sequence()},
+    "fence-reach": lambda: {1: climbing_sequence(rise_px_s=0.0)},
     "fight": fight_sequence,
     "calm-pair": calm_pair_sequence,
     "crowd": crowd_sequence,
