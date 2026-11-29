@@ -261,6 +261,37 @@ gerçek fotoğraf/CCTV'den** (797 mock-attack + 64 simuletic) — geri kalan
 ~11.896'sı CGI render veya sentetik. Gerçek değerlendirmeden önce bu oranın
 iyileştirilmesi (daha fazla gerçek tüfek/pompalı görseli) önerilir.
 
+#### GPU keşfi ve gerçek bir 2-epoch eğitim denemesi
+
+Makinede boşta duran bir **NVIDIA RTX 3050** (6GB) olduğu ama kurulu
+PyTorch'un **CPU-only** derleme olduğu fark edildi (`torch.cuda.is_available()
+== False`). `torch`+`torchvision`'ı CUDA 12.4 derlemesiyle değiştirdikten
+sonra (`pip install torch torchvision --index-url
+https://download.pytorch.org/whl/cu124`), eğitim hızı **~17 kat arttı**
+(CPU'da ~1.1 s/batch → GPU'da ~15 it/s). CPU-only prototip hedefi
+(`CLAUDE.md` Bölüm 9: "İşlem hızı ≥10 FPS, dizüstü CPU") **değiştirilmedi**
+— bu yalnızca eğitim/deney hızlandırması, çıkarım (inference) hâlâ CPU'da
+hedeflere göre tasarlanıyor.
+
+Tüm kaynaklar birleştirilip (9 alt küme, 58.525 görsel) gerçek bir **2-epoch
+YOLO11n eğitimi** GPU'da çalıştırıldı (`imgsz=320`):
+
+| Sınıf | Precision | Recall | mAP50 |
+|---|---|---|---|
+| handgun | 0.664 | 0.402 | 0.459 |
+| long_gun | 0.671 | 0.596 | **0.638** |
+| knife | 0.597 | 0.410 | 0.477 |
+| **Genel** | 0.645 | 0.468 | 0.524 |
+
+İlginç bulgu: `long_gun` en iyi mAP50'yi veriyor — muhtemelen CGI/render
+görsellerin net, gürültüsüz siluetleri öğrenmeyi kolaylaştırdığı için.
+Bu sayılar yine de **sadece mekanizma + yakınsama doğrulamasıdır**, gerçek
+bir performans değerlendirmesi değil: train=val aynı küme, 2 epoch çok kısa,
+ve veri setinin büyük kısmı (stok fotoğraf, CGI) hâlâ gerçekçilik sorunu
+taşıyor. CLAUDE.md Bölüm 2.1'in hedeflerine (recall ≥%85, precision ≥%90)
+kıyasla çok uzak; `scripts/evaluate.py` ile tutarlı, ayrı bir test setinde
+ölçülmeden hiçbir sonuç pilota temel oluşturmaz.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO
