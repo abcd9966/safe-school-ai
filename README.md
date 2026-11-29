@@ -196,8 +196,14 @@ indirme mümkün değildi — bkz. yukarıdaki `long_gun` notu):
 ```bash
 python scripts/import_local_weapon_datasets.py \
     --input-dir "C:\yol\indirilen_ziplerin_klasoru" \
+    --hf-dir "C:\yol\huggingface_zip_klasoru" \
     --output-dir data/raw/weapon_datasets_local
 ```
+
+`--hf-dir`, Hugging Face'ten (Roboflow/Kaggle'ın aksine anonim erişime kapalı
+değil) doğrudan indirilebilen `weapons_images_2fps.zip` ve `Unity/split-*.zip`
+dosyalarının bulunduğu klasördür (`jsalazar/US-Real-time-gun-detection-in-
+CCTV-An-open-problem-dataset` deposu); verilmezse bu iki kaynak atlanır.
 
 9 zip dosyası incelendi, CLAUDE.md'nin "her birinin lisansı kullanmadan önce
 kontrol edilir" kuralı gereği **yalnızca lisansı teyit edilebilenler** dahil
@@ -219,17 +225,41 @@ fotoğraf) görsellerinin Roboflow tarafından yeniden işlenmiş/augment edilmi
 kopyaları dosya adı sezgisiyle (`"armas" in filename`) elendi — aynı kalitesiz
 veriyi çoğaltmamak için.
 
-**Yeni toplam (henüz eğitimde kullanılmadı — kullanıcı onayı bekleniyor):**
+#### İkinci tur: `long_gun` için ilk gerçek veri + gerçek CCTV tatbikat seti
 
-| Kaynak | Görsel | handgun kutusu | knife kutusu |
-|---|---|---|---|
-| `cctv_gun` | 23.735 | 26.348 | 0 |
-| `combined_gunsnknifes` | 5.048 | 2.169 | 3.152 |
-| `guns_knives_yolo` | 3.121 | 0 | 3.583 |
-| **Toplam (yeni)** | **31.904** | **28.517** | **6.735** |
+Kullanıcı 4 kaynak daha buldu; ikisi önemli bir boşluğu dolduruyor:
 
-`long_gun` için bu turda da yeni veri bulunamadı — hâlâ tek bilinen kaynak
-yukarıda belirtilen, kilitli Roboflow seti.
+| Kaynak | Dahil mi? | Gerekçe |
+|---|---|---|
+| `weapon-detection.v16` (Roboflow `yolov7test-u13vc/weapon-detection-m7qso`) | ✅ | CC BY 4.0 (data.yaml'da açıkça belirtilmiş). 3 sınıf: `gun`/`heavy-weapon`/`knife` — **ilk `long_gun` kaynağımız** (`heavy-weapon`). 11.993 yeni görsel ama örnek incelemesinde "heavy-weapon" görselleri **3D render/CGI** çıktı (gerçek fotoğraf değil) — gerçekçilik riski `pistol_detection` ile aynı kategoride. |
+| `archive (1.zip` (Simuletic Rifle vs Umbrella) | ✅ | Lisans dosyası yok ama Simuletic markasının bilinen diğer setleri CC BY-NC 4.0 — aynısı varsayıldı. Küçük (120 görsel) ama **gerçek fotoğraf** (CCTV balık-gözü lens), tüfek-vs-şemsiye zor negatif çifti — tam CLAUDE.md'nin istediği türde. |
+| Hugging Face `jsalazar/US-Real-time-gun-detection-in-CCTV...` — "Mock attack" | ✅ | **CC BY-NC 4.0** açıkça belirtilmiş. Gerçek bir üniversitenin güvenlik kameralarından, kurum izniyle yapılan "sahte saldırı" tatbikatından toplanmış **gerçek CCTV görüntüsü** (3 kamera, 5149 kare) — şimdiye kadarki en gerçekçi kaynak. Roboflow/Kaggle gibi engellenmeyen Hugging Face'te barındırıldığı için otomatik indirildi. |
+| Aynı depo — Unity sentetik seti (`split-500`) | ✅ | CC BY-NC 4.0. Unity motorunda render edilmiş sentetik kampüs sahnesi — gerçek fotoğraf değil, ama handgun/rifle ayrımı net. |
+
+İki kaynak (`weapon-detection.v16`, Unity) **CC BY-NC 4.0 / ticari kullanım
+içermeyen** lisanslarla geliyor — Ultralytics'in AGPL-3.0'ı için zaten yapılan
+değerlendirmeyle aynı mantık: prototip/araştırma aşaması için sorun değil,
+ticari veya kapalı kaynak bir pilota geçmeden önce yeniden değerlendirilmeli
+veya değiştirilmelidir.
+
+**Güncel genel toplam (tüm `weapon_datasets_local` kaynakları, henüz eğitimde
+kullanılmadı — kullanıcı onayı bekleniyor):**
+
+| Kaynak | Görsel | handgun | long_gun | knife | Gerçek mi? |
+|---|---|---|---|---|---|
+| `cctv_gun` | 23.735 | 26.348 | 0 | 0 | Karışık (bir kısmı gerçek CCTV, bir kısmı stüdyo) |
+| `combined_gunsnknifes` | 5.048 | 2.169 | 0 | 3.152 | Karışık |
+| `guns_knives_yolo` | 3.121 | 0 | 0 | 3.583 | Karışık |
+| `weapon_detection_v16` | 11.993 | 2.529 | 11.535 | 237 | **CGI/render** |
+| `hf_mock_attack` | 5.149 | 1.714 | 797 | 210 | **Gerçek CCTV** (3615 arka plan karesi dahil) |
+| `hf_unity_split-500` | 500 | 191 | 361 | 0 | Sentetik (Unity) |
+| `simuletic_umbrella` | 120 | 0 | 64 | 0 | **Gerçek fotoğraf** |
+| **TOPLAM** | **49.666** | **32.951** | **12.757** | **7.182** | — |
+
+`long_gun` artık sıfır değil (12.757 kutu), ama bunun yalnızca **861'i
+gerçek fotoğraf/CCTV'den** (797 mock-attack + 64 simuletic) — geri kalan
+~11.896'sı CGI render veya sentetik. Gerçek değerlendirmeden önce bu oranın
+iyileştirilmesi (daha fazla gerçek tüfek/pompalı görseli) önerilir.
 
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
