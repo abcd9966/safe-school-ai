@@ -117,12 +117,21 @@ Eğitim (kendi YOLO-formatında veri setinizle):
 
 ```bash
 python scripts/train_weapon.py --source path/to/handgun_dataset \
-    --hard-negatives path/to/hard_negatives --epochs 50
+    --hard-negatives path/to/hard_negatives --epochs 50 \
+    --val-ratio 0.15 --test-ratio 0.15
 ```
 
 Zor negatif klasörü (telefon, şemsiye, sopa, matara, kalem kutusu, oyuncak tabanca)
 olmadan model sahaya çıkmaz (`CLAUDE.md`: "zor negatifler zorunlu"). Değerlendirme
 raporunda mesafeye, ışığa ve zor negatif türüne göre ayrı kırılım vardır.
+
+`--val-ratio`/`--test-ratio` **varsayılan olarak 0'dır** (train=val, yalnızca
+hızlı mekanizma doğrulaması için — CLAUDE.md Bölüm 2.1'in hedefleri için
+**geçerli bir değerlendirme değildir**). İkisi de sıfırdan büyük verildiğinde
+`build_dataset()` görüntüleri `images/train`, `images/val`, (varsa)
+`images/test` alt klasörlerine sabit bir `--split-seed` ile rastgele böler —
+aynı seed + aynı görüntü sayısı her zaman aynı bölmeyi üretir (tekrarlanabilir).
+Gerçek bir eğitim/değerlendirme için bu ikisi **mutlaka** verilmelidir.
 
 > Not: `scripts/train_weapon.py`, küçük sentetik (gerçek silah içermeyen) bir örnek
 > setle gerçek bir YOLO ince-ayar döngüsüyle denendi — mekanizmanın çalıştığını
