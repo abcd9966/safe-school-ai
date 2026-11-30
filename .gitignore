@@ -11,6 +11,7 @@ dist/
 # Veri ve ciktilar (CLAUDE.md Bolum 10)
 data/
 outputs/
+runs/
 
 # Veritabani ve model agirliklari
 *.db

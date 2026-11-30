@@ -385,6 +385,43 @@ CLAUDE.md'nin işaret ettiği karışabilecek durumlar) olmadan model sahaya
 > içermeyen) bir örnek setle gerçek bir YOLO ince-ayar döngüsüyle denendi —
 > mekanizmanın çalıştığını doğrular, gerçek bir duman/alev dedektörü üretmez.
 
+#### Gerçek veri: FASDD — yalnızca `FASDD_CV` (yer kamerası), `FASDD_UAV` hariç
+
+[FASDD](https://doi.org/10.57760/sciencedb.j00104.00103) (Wang ve ark., 2025,
+*Geo-spatial Information Science*) üç alt kümeden oluşur: `FASDD_CV` (yer/
+güvenlik kamerası, 95.314 görsel), `FASDD_UAV` (drone, 25.097 görsel),
+`FASDD_RS` (uydu). ScienceDB'den indirilen birleşik `FASDD.zip` **CV+UAV'ı
+birlikte** içeriyor (120.411 görsel) — `scripts/import_fasdd_cv.py`, dosya
+adındaki `_CV` imzasına bakarak **yalnızca CV alt kümesini** ayıklar ve
+`train_smoke_fire.py`'nin beklediği YOLO formatına (images/+labels/)
+dönüştürür:
+
+```bash
+python scripts/import_fasdd_cv.py \
+    --zip-path "C:\yol\FASDD.zip" \
+    --output-dir data/raw/smoke_fire_datasets/fasdd_cv
+```
+
+`FASDD_UAV` bilerek dışlanır: okul bahçesi kamerası yer seviyesindedir,
+drone açısı/mesafe karakteristiği gerçek dağıtım senaryosundan farklıdır.
+
+**Sınıf sırası uyarısı:** FASDD'nin kendi YOLO etiketleri `fire=0, smoke=1`
+sırasındadır (COCO `categories` alanından teyit edildi); bizim şemamız
+(`train_smoke_fire.py` `CLASS_NAMES = ["smoke", "fire"]`) tam tersidir
+(`smoke=0, fire=1`) — `import_fasdd_cv.py` bu iki sınıfı otomatik olarak
+yer değiştirir (swap).
+
+Sonuç: 95.314 görsel, 73.326 fire + 53.073 smoke kutusu, 39.197 arka plan
+görseli (zaten zor negatif olarak işlev görür) — resmi FASDD makalesinin
+bildirdiği sayılarla (73.297/53.080) neredeyse birebir örtüşüyor.
+
+ScienceDB'nin orijinal indirmesi (Hugging Face aynasından farklı olarak)
+görselleri **küçültmüyor** — örneklemede 275×183'ten 1920×1920'ye kadar
+değişen boyutlar gözlemlendi. Hugging Face'teki `seawsurf/
+fire_smoke_dataset_fasdd_cv` aynası ise bir Roboflow dışa aktarımıdır ve
+tüm görselleri 640px'e küçültür; hızlı ama küçük/uzak duman-alev için
+çözünürlük kaybı riski taşır (bkz. proje geçmişi).
+
 ### Performans profili ve ONNX dışa aktarma
 
 ```bash
