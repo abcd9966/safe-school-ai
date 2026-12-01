@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from scripts.train_smoke_fire import CLASS_NAMES, build_dataset, train
+from scripts.train_smoke_fire import CLASS_NAMES, _split_assignment, build_dataset, train
 
 
 def _write_image(path: Path, size: int = 32) -> None:
@@ -35,6 +35,17 @@ def _make_hard_negative_dir(root: Path) -> Path:
     images = root / "images"
     images.mkdir(parents=True)
     _write_image(images / "sunset.jpg")
+    return root
+
+
+def _make_labeled_source_with_n_images(root: Path, n: int) -> Path:
+    images = root / "images"
+    labels = root / "labels"
+    images.mkdir(parents=True)
+    labels.mkdir(parents=True)
+    for i in range(n):
+        _write_image(images / f"img{i}.jpg")
+        (labels / f"img{i}.txt").write_text("0 0.5 0.5 0.2 0.2\n", encoding="utf-8")
     return root
 
 
@@ -99,3 +110,41 @@ def test_train_smoke_fire_end_to_end_with_tiny_synthetic_dataset(tmp_path: Path)
     assert Path(save_dir).exists()
     assert (Path(save_dir) / "weights" / "last.pt").exists()
     assert list(CLASS_NAMES) == ["smoke", "fire"]
+
+
+def test_split_assignment_proportions_are_approximately_correct() -> None:
+    assignment = _split_assignment(count=100, val_ratio=0.2, test_ratio=0.1, seed=42)
+    assert len(assignment) == 100
+    assert assignment.count("val") == 20
+    assert assignment.count("test") == 10
+    assert assignment.count("train") == 70
+
+
+def test_build_dataset_default_has_no_split(tmp_path: Path) -> None:
+    source = _make_labeled_source_with_n_images(tmp_path / "source1", n=10)
+    output_dir = tmp_path / "merged"
+
+    data_yaml_path = build_dataset([source], [], output_dir)
+
+    assert not (output_dir / "images" / "train").exists()
+    content = data_yaml_path.read_text(encoding="utf-8")
+    assert "train: images\n" in content
+    assert "val: images\n" in content
+
+
+def test_build_dataset_with_val_ratio_creates_train_val_subdirs(tmp_path: Path) -> None:
+    source = _make_labeled_source_with_n_images(tmp_path / "source1", n=20)
+    output_dir = tmp_path / "merged"
+
+    build_dataset([source], [], output_dir, val_ratio=0.25)
+
+    train_images = list((output_dir / "images" / "train").glob("*.jpg"))
+    val_images = list((output_dir / "images" / "val").glob("*.jpg"))
+    assert len(train_images) == 15
+    assert len(val_images) == 5
+
+
+def test_build_dataset_raises_if_split_ratios_leave_no_train_data(tmp_path: Path) -> None:
+    source = _make_labeled_source_with_n_images(tmp_path / "source1", n=10)
+    with pytest.raises(ValueError, match="val_ratio"):
+        build_dataset([source], [], tmp_path / "out", val_ratio=0.6, test_ratio=0.4)
