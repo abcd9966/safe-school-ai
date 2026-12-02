@@ -343,6 +343,40 @@ kullanıcı tarafından indirildi:
 - `scripts/import_local_weapon_datasets.py::import_monash_guns` ile
   eklendi, henüz yeniden eğitimde kullanılmadı.
 
+#### Dördüncü tur: HGP ve YouTube-GDD — asıl büyük handgun kazanımı
+
+Monash'tan sonra kullanıcı aramayı bırakmadı ("ben bitti demeden bitmez")
+ve bu sefer **HGP.zip** ve **YouTube-GDD.zip**'in gerçek veri içeren
+sürümlerini buldu (daha önce indirilen GitHub "Download ZIP" kopyaları
+sadece kod/README içeriyordu — bkz. ikinci tur notları; gerçek veri
+Google Drive/Kaggle üzerinden ayrıca indirilmesi gerekiyordu).
+
+- **HGP** (THGP / "Hands Guns and Phones", Kaggle
+  `mariodurn/hands-guns-and-phones-hgp-dataset`, **CC0 kamu malı**):
+  TYolov5 makalesinin eğitim verisi — 20 atış tatbikatı + 20 silahlı
+  soygun + 10 telefonla konuşma videosundan alınmış gerçek kareler.
+  Etiketler zaten YOLO formatında geliyordu (`phone=0, gun=1, hand=2`);
+  sadece `gun` → `handgun(0)` alındı. **2199 görsel, 1090 handgun
+  kutusu, 1133 zor-negatif (sadece phone/hand) görsel** — phone zaten
+  CLAUDE.md Bölüm 2.1'in saydığı "karışan nesneler" listesinde, bu yüzden
+  bu zor-negatifler özellikle değerli.
+- **YouTube-GDD** (`UCAS-GYX/YouTube-GDD`, **Apache-2.0**): 343 gerçek
+  YouTube videosundan 5000 kare, iki sınıf `person(0)/gun(1)`. Dikkat:
+  gerçek etiketler GitHub repo zip'inin İÇİNDE, `YouTube-GDD_test_labels.zip`
+  adlı iç içe bir zip olarak duruyor — klasör adı "test" olsa da aslında
+  **tüm split'lerin** (train/val/test, 5000 görselin tamamı) etiketini
+  içeriyor (repo'nun kendi dosya adlandırma tuhaflığı). Sadece `gun` →
+  `handgun(0)` alındı. **5000 görsel, 8032 handgun kutusu** (video
+  karelerinden geldiği için aynı silah ardışık karelerde tekrar tekrar
+  etiketleniyor, bu yüzden kutu/görsel oranı yüksek), 48 zor-negatif görsel.
+
+**Toplamda HGP+YouTube-GDD, 9122 yeni gerçek (stok fotoğraf/CGI olmayan)
+handgun kutusu katıyor** — 150-epoch eğitimin handgun recall darboğazını
+hedefleyen şimdiye kadarki en büyük tek katkı (Monash'ın 3428 kutusunun
+~2.7 katı). `scripts/import_local_weapon_datasets.py::import_hgp` ve
+`::import_youtube_gdd` ile eklendi (`data/raw/weapon_datasets_local/hgp/`
+ve `.../youtube_gdd/`), henüz yeniden eğitimde kullanılmadı.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO

@@ -58,6 +58,30 @@ gecmeden once yeniden degerlendirilmeli).
   sezgisiyle atlanir); geri kalan ~4198 goruntu (pistol/CA/CAR/SAR/
   Arrest/Robbery/Shooting on-ekli) yeni ve byuk cogunlukla gercek CCTV
   icerigi.
+- HGP.zip (THGP / "Hands Guns and Phones" veri seti, Kaggle
+  `mariodurn/hands-guns-and-phones-hgp-dataset`, CC0 kamu malidir):
+  TYolov5 makalesinin (temporal YOLOv5, tabanca tespiti) egitim verisi --
+  20 atis tatbikati + 20 silahli soygun + 10 telefonla konusma videosundan
+  alinmis gercek kareler (stok fotograf/CGI degil). Etiketler zaten YOLO
+  formatinda geliyor (phone=0, gun=1, hand=2); sadece "gun" -> handgun(0)
+  alinir, "phone"/"hand" kutulari atlanir (phone zaten CLAUDE.md Bolum
+  2.1'in sözünü ettigi "karisan nesneler" listesinde -- bu goruntuler
+  etiketsiz/zor-negatif olarak kalir, silinmez). Sonuc: 2199 goruntu,
+  1090 handgun kutusu, 1133 zor-negatif (sadece phone/hand) goruntu.
+- YouTube-GDD.zip (gercek goruntuler) + YouTube-GDD-main.zip (GitHub
+  repo kodu; etiketler bu zip'in icinde nested
+  `YouTube-GDD_test_labels.zip` olarak bulunur -- klasor adi "test" olsa
+  da aslinda butun splitlerin (train/val/test, 5000 goruntunun tamami)
+  etiketini icerir, UCAS-GYX/YouTube-GDD deposu Apache-2.0 lisanslidir):
+  343 gercek YouTube videosundan 5000 kare, iki sinif person(0)/gun(1);
+  sadece "gun" -> handgun(0) alinir, person kutulari atlanir. Sonuc:
+  5000 goruntu, 8032 handgun kutusu (video kareleri oldugu icin aynı
+  silahin ardisik karelerde tekrar tekrar etiketlenmesinden kaynakli
+  yuksek kutu/goruntu orani), 48 zor-negatif goruntu.
+
+HGP + YouTube-GDD birlikte 9122 yeni gercek (stok fotograf/CGI olmayan)
+handgun kutusu katar -- 150-epoch egitimin handgun recall darbogazini
+hedefleyen en buyuk tek katki (bkz. README.md "test seti sonuçları").
 
 Ucunde de, zaten sahip oldugumuz dusuk kaliteli "armas" (Olmos stok
 fotograf) goruntulerinin Roboflow tarafindan yeniden islenmis/augment
@@ -68,6 +92,7 @@ sezgisiyle ATLANIR (ayni kalitesiz veriyi cogaltmamak icin).
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import xml.etree.ElementTree as ET
 import zipfile
@@ -342,6 +367,63 @@ def import_monash_guns(zip_path: Path, output_dir: Path) -> int:
         output_dir=output_dir,
         source_tag="monash",
     )
+
+
+def import_hgp(zip_path: Path, output_dir: Path) -> int:
+    """HGP.zip (THGP/Hands-Guns-Phones, Kaggle, CC0): train2017+val2017
+    birlestirilir. Etiketler zaten YOLO formatinda (phone=0, gun=1, hand=2);
+    sadece gun -> handgun(0) alinir, phone/hand satirlari atlanir (phone-
+    only goruntuler boylece zor-negatif olarak etiketsiz kalir)."""
+    return _import_yolo_zip(
+        zip_path,
+        image_prefix_filter="HGP/images/",
+        label_prefix_filter="HGP/labels/",
+        class_map={1: 0},
+        output_dir=output_dir,
+        source_tag="hgp",
+    )
+
+
+def import_youtube_gdd(images_zip_path: Path, repo_zip_path: Path, output_dir: Path) -> int:
+    """YouTube-GDD.zip (goruntuler) + YouTube-GDD-main.zip (GitHub repo kodu;
+    icinde nested `YouTube-GDD_test_labels.zip` olarak etiketler var -- ismi
+    yaniltici, aslinda butun splitlerin etiketini icerir). Apache-2.0. Sinif
+    person(0)/gun(1); sadece gun -> handgun(0) alinir, person atlanir."""
+    images_dir = output_dir / "images"
+    labels_dir = output_dir / "labels"
+    images_dir.mkdir(parents=True, exist_ok=True)
+    labels_dir.mkdir(parents=True, exist_ok=True)
+
+    with zipfile.ZipFile(repo_zip_path) as repo_zf:
+        inner_bytes = repo_zf.read(
+            "YouTube-GDD-main/YouTube-GDD_test_labels.zip"
+        )
+    with zipfile.ZipFile(io.BytesIO(inner_bytes)) as label_zf:
+        label_by_stem = {
+            Path(n).stem: label_zf.read(n)
+            for n in label_zf.namelist()
+            if n.endswith(".txt")
+        }
+
+    count = 0
+    with zipfile.ZipFile(images_zip_path) as zf:
+        image_names = [
+            n for n in zf.namelist() if n.lower().endswith((".jpg", ".jpeg", ".png"))
+        ]
+        for image_name in image_names:
+            label_bytes = label_by_stem.get(Path(image_name).stem)
+            if label_bytes is None:
+                continue
+            label_text = label_bytes.decode("utf-8", errors="replace")
+            remapped = _remap_label_text(label_text, {1: 0})
+
+            dest_name = f"ytgdd_{Path(image_name).name}"
+            (images_dir / dest_name).write_bytes(zf.read(image_name))
+            (labels_dir / f"{Path(dest_name).stem}.txt").write_text(
+                remapped, encoding="utf-8"
+            )
+            count += 1
+    return count
 
 
 def build_parser() -> argparse.ArgumentParser:
