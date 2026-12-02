@@ -377,6 +377,60 @@ hedefleyen şimdiye kadarki en büyük tek katkı (Monash'ın 3428 kutusunun
 `::import_youtube_gdd` ile eklendi (`data/raw/weapon_datasets_local/hgp/`
 ve `.../youtube_gdd/`), henüz yeniden eğitimde kullanılmadı.
 
+#### Beşinci tur: Google Open Images V7 — ek kaynak taraması
+
+"Daha fazla kaynak bulalım" talebiyle yeni bir tur araştırma yapıldı.
+Bulunan adaylardan biri **doğrudan kendi tarafımdan indirilebildi**
+(diğerleri Kaggle/Roboflow/Google Drive duvarına çarpıp kullanıcının
+kendi tarayıcısını gerektiriyor — aşağıda link listesi var):
+
+- **Google Open Images V7** (`storage.googleapis.com/openimages/...` +
+  herkese açık `s3.amazonaws.com/open-images-dataset` bucket'ı — auth
+  gerektirmiyor, `curl` ile doğrulandı): resmi `Handgun`/`Rifle`/
+  `Shotgun`/`Knife` sınıflarının kutu-etiket CSV'leri indirilip
+  filtrelendi, sadece ilgili **3701 benzersiz görsel** (Flickr kaynaklı
+  gerçek fotoğraflar — CCTV değil, bu yüzden mevcut CCTV/video-kare
+  ağırlıklı verilere açısal/bağlamsal çeşitlilik katıyor) S3'ten çekildi.
+  Kutu koordinatları CSV'de zaten normalize olduğu için dönüştürme kodu
+  çok basit. Sonuç: **835 handgun, 3882 long_gun (Rifle+Shotgun
+  birleşik), 1163 knife kutusu**, hiç boş-kutulu görsel yok. Lisans:
+  kutu etiketleri Google'dan CC BY 4.0, görsellerin kendisi Flickr
+  kaynaklı ve HER BİRİ AYRI AYRI CC BY 2.0 (atıf gerektirir — sadece
+  eğitim için kullanılıyor, yeniden dağıtılmıyor, bu yüzden şimdilik
+  sorun değil). `scripts/fetch_open_images_weapons.py` ile eklendi
+  (`data/raw/weapon_datasets_local/open_images/`), henüz yeniden
+  eğitimde kullanılmadı.
+
+Diğer bulunan adaylar — bunlar Kaggle/Roboflow/Google Drive/form
+duvarına çarpıyor, otomatik indirilemiyor, kullanıcının kendi
+tarayıcısıyla denemesi gerekiyor:
+
+- **LinkSprite/deepcam-cn Gun Detection Dataset** (51K görsel, Google
+  Drive: `drive.google.com/drive/folders/179q_MNjx0ipzybhdjpQTxVu3IbI-5lWl`):
+  **dikkat** — web aramasının ilk özeti "CC0" dedi ama kaynağın kendi
+  sayfasını (`linksprite.com/gun-detection-datasets`) okuyunca gerçek
+  şart farklı çıktı: atıf zorunlu VE **LinkSprite'ın yazılı izni olmadan
+  yeniden dağıtım yasak** ("Creative Commons variant", tam lisans
+  görsel bazında SOURCES.txt'de). Ayrıca veri IMFDB'den (film
+  sahneleri — oyuncu/sahne kaynaklı, CCTV gerçekçiliği yok) + bir CNN
+  dedektörünün kabaca etiketlediği (insan doğrulaması değil, gürültülü
+  olabilir) görüntüleri içeriyor — eklenmeden önce örnek görsellerin
+  gözle kontrol edilmesi şart.
+- **Roboflow `dana-q9plh/cs-231n-project`** (~17.000 görsel, "gerçek
+  bodycam/güvenlik kamerası" — bir MDPI makalesinden (2026, YOLO
+  nöbetçi sistem) referans alındı): anonim erişim 403, Roboflow hesabı
+  gerekiyor.
+- **Orientation Aware Weapons Detection (OAWD)** (NUST SEECS, 6400
+  görsel, gun/pistol, açılı kutu etiketli): indirme için bir Google Form
+  doldurup talep göndermek gerekiyor — `github.com/Nazeef-Ul-Haq/
+  Orientation-Aware-Weapons-Detection` içindeki form linki.
+
+**Araştırılıp ELENEN:** IMFDB'nin kendisi (ham film sahneleri — telif
+durumu belirsiz, "fair use" iddiasına dayanıyor, lisanslı yeniden
+kullanım için risk) ve arXiv 2503.12215'in (IMFDB+Monash karışımı)
+kendi veri seti — makale yayımlanmış ama veri seti ayrıca
+paylaşılmamış, bulunamadı.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO
