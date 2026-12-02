@@ -301,6 +301,48 @@ taşıyor. CLAUDE.md Bölüm 2.1'in hedeflerine (recall ≥%85, precision ≥%90
 kıyasla çok uzak; `scripts/evaluate.py` ile tutarlı, ayrı bir test setinde
 ölçülmeden hiçbir sonuç pilota temel oluşturmaz.
 
+#### Gerçek bir 150-epoch eğitim ve test seti sonuçları
+
+`train_weapon.py`'ye eklenen gerçek train/val/test bölme özelliğiyle
+(`--val-ratio 0.15 --test-ratio 0.15`), aynı 9 kaynak (58.525 görsel)
+üzerinde gerçek bir 150-epoch eğitim tamamlandı (yerel RTX 3050'de;
+ortamın tekrarlayan bir tuhaflığı yüzünden ~12 kez dış etkenle kesildi,
+her seferinde `scripts/resume_training.py` ile checkpoint'ten sıfır kayıpla
+devam ettirildi). **Hiç görülmemiş test setinde** ölçülen sonuçlar:
+
+| Sınıf | Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|---|
+| handgun | 0.917 | **0.670** | 0.782 | 0.484 |
+| long_gun | 0.895 | 0.818 | 0.879 | 0.638 |
+| knife | 0.880 | **0.845** | 0.883 | 0.591 |
+| **Genel** | **0.892** | **0.786** | 0.846 | 0.576 |
+
+CLAUDE.md Bölüm 2.1 hedefleriyle (recall ≥%85, precision ≥%90)
+karşılaştırma: precision çok yakın (%89.2), recall altında (%78.6) —
+**ama bu açık neredeyse tamamen `handgun` sınıfından kaynaklanıyor**
+(knife zaten hedefte, long_gun hedefe yakın). Bu, bilinen veri kalitesi
+sorununu (handgun verisinin büyük kısmı düşük kaliteli stok fotoğraf)
+doğruluyor — gerçek handgun verisi eklenmesi önceliklidir.
+
+#### Üçüncü tur: gerçek handgun verisi arayışı — Monash Guns Dataset
+
+Handgun recall açığını kapatmak için gerçek (stok fotoğraf/CGI olmayan)
+handgun veri seti arandı. Çoğu aday (orijinal Monash Gun Dataset'in Google
+Drive linki, YouTube-GDD, HGP) **ölü link veya otomatik erişilemez**
+çıktı — ama Monash'ın bir **Roboflow aynası** (`arms/
+the-monash-guns-dataset`, CC BY 4.0 açıkça belirtilmiş) bulundu ve
+kullanıcı tarafından indirildi:
+
+- Toplam 7780 görsel, ama 3582'si yine bilinen "armas" stok fotoğraf
+  kopyası (dosya-adı sezgisiyle atlandı).
+- Kalan **3600 görsel, 3428 handgun kutusu** yeni ve gerçek — dosya
+  adlarında `CA`/`CAR`/`SAR` (muhtemelen kamera kimlikleri, orijinal
+  Monash CCTV çekimleri) ve `Arrest`/`Robbery`/`Shooting` (CCTV-Gun
+  karşılaştırma makalesinin referans aldığı UCF Crime Scene gerçek olay
+  kareleri) ön ekleri var.
+- `scripts/import_local_weapon_datasets.py::import_monash_guns` ile
+  eklendi, henüz yeniden eğitimde kullanılmadı.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO

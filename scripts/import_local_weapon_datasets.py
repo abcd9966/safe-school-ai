@@ -48,6 +48,17 @@ prototip asamasindayiz" cercevesiyle uyumlu (Ultralytics'in AGPL-3.0'i icin
 yapilan degerlendirmeyle ayni mantik: ticari/kapali kaynak dagitima
 gecmeden once yeniden degerlendirilmeli).
 
+- "The Monash Guns Dataset.v2i.yolov8.zip" (Roboflow `arms/
+  the-monash-guns-dataset`, CC BY 4.0 acikca belirtilmis): orijinal Monash
+  Gun Dataset'in (MIT lisansli ama Google Drive linki olu/erisilemez
+  cikti) Roboflow aynasi + CCTV-Gun benchmark'inin referans aldigi UCF
+  Crime Scene kareleri (dosya adlarinda "Arrest"/"Robbery"/"Shooting"
+  on-eki ile taninir -- gercek suc olayi CCTV goruntusu). 7780 goruntu,
+  ama 3582'si yine bildigimiz "armas" stok fotograf kopyasi (dosya-adi
+  sezgisiyle atlanir); geri kalan ~4198 goruntu (pistol/CA/CAR/SAR/
+  Arrest/Robbery/Shooting on-ekli) yeni ve byuk cogunlukla gercek CCTV
+  icerigi.
+
 Ucunde de, zaten sahip oldugumuz dusuk kaliteli "armas" (Olmos stok
 fotograf) goruntulerinin Roboflow tarafindan yeniden islenmis/augment
 edilmis kopyalari dosya adinda "armas" geciyor; bunlar dosya-adi
@@ -314,6 +325,22 @@ def import_hf_unity_synthetic(zip_path: Path, output_dir: Path) -> int:
         class_name_map={"handgun": 0, "rifle": 1},
         output_dir=output_dir,
         source_tag="unity",
+    )
+
+
+def import_monash_guns(zip_path: Path, output_dir: Path) -> int:
+    """The Monash Guns Dataset.v2i.yolov8.zip (Roboflow, CC BY 4.0): tek
+    sinif "pistol" -> handgun(0). "armas" on-ekli goruntuler (bilinen stok
+    fotograf kopyasi) dosya-adi sezgisiyle atlanir; geri kalan (pistol/CA/
+    CAR/SAR/Arrest/Robbery/Shooting on-ekli) gercek CCTV/suc-olayi
+    goruntusudur."""
+    return _import_yolo_zip(
+        zip_path,
+        image_prefix_filter="/images/",
+        label_prefix_filter="/labels/",
+        class_map={0: 0},
+        output_dir=output_dir,
+        source_tag="monash",
     )
 
 
