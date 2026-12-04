@@ -431,6 +431,47 @@ kullanım için risk) ve arXiv 2503.12215'in (IMFDB+Monash karışımı)
 kendi veri seti — makale yayımlanmış ama veri seti ayrıca
 paylaşılmamış, bulunamadı.
 
+#### İkinci tam eğitim (200 epoch, 73.025 görsel) — test seti sonuçları
+
+Tüm 13 kaynak birleştirilip (**73.025 görsel**, 51.310 handgun / 16.639
+long_gun / 10.622 knife kutusu) `yolo11n`'den sıfırdan, gerçek 70/15/15
+bölme ile 200-epoch'luk ikinci bir eğitim tamamlandı. **Hiç görülmemiş
+test setinde** (bu kez Open Images / YouTube-GDD / Monash'ın çeşitliliğini
+de içeren, bir öncekinden belirgin daha zor bir set) sonuçlar:
+
+| Sınıf | Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|---|
+| handgun | 0.911 | **0.717** | 0.810 | 0.533 |
+| long_gun | 0.886 | 0.799 | 0.858 | 0.624 |
+| knife | 0.881 | **0.849** | 0.869 | 0.603 |
+| **Genel** | **0.893** | **0.789** | 0.846 | 0.587 |
+
+**Asıl kazanım — handgun:** eklenen ~16.000 gerçek handgun kutusu (Monash
+3.428 + HGP 1.090 + YouTube-GDD 8.032 + Open Images 835 + diğerleri),
+hedeflenen zayıf sınıfta ölçülmüş bir iyileşme sağladı: handgun recall
+**0.670 → 0.717 (+0.047)**, handgun mAP50 **0.782 → 0.810 (+0.028)**.
+Genel rakamlar neredeyse sabit kaldı (P 0.892→0.893, R 0.786→0.789) ama
+**çok daha zor bir test setinde** elde edildi; genel mAP50-95 (konumlandırma
+kalitesi) 0.576→0.587 iyileşti.
+
+**Hedefler (P≥%90, R≥%85) hâlâ tam tutmuyor:** genel precision 0.893 ile
+dibinde, recall 0.789 ile altında. Sınıf bazında handgun **precision**
+hedefini geçti (0.911), knife **recall** hedefini neredeyse tam tutturdu
+(0.849 ≈ 0.85); hiçbir sınıf ikisini birden tutmuyor. Bu, SMOKE_FIRE
+eğitimindekiyle aynı desen — `yolo11n`'in kapasite tavanı. Veri ekleme
+doğru sorunu (handgun) çözdü, ama genel hedef için sıradaki adım aynı veri
+ve bölme üzerinde **`yolo11s`** eğitimi (tek değişken: model boyutu). Bu
+200-epoch nano eğitimi, o karşılaştırma için temiz taban çizgisi olarak
+duruyor.
+
+> Not (altyapı): bu eğitim sırasında `run_in_background` ile başlatılan
+> işlerin tekrar tekrar "killed" olduğu görüldü; kök neden, takip edilen
+> kabuk görevi öldüğünde onun **çocuğu** olan python sürecinin de birlikte
+> ölmesiydi. Çözüm: eğitimi PowerShell `Start-Process` ile **tamamen ayrık**
+> (hiçbir takip edilen görevin çocuğu olmayan) başlatmak. Ayrıca düşük RAM'li
+> makinelerde `scripts/resume_training.py --workers` ile DataLoader işçi
+> sayısını düşürmek, yetim işçi birikimini sınırlar.
+
 ### Araç girişi tespiti (`VEHICLE`) — varsayılan olarak açık
 
 CLAUDE.md Bölüm 12.1, sıra 1. Özel eğitim gerektirmez: YOLO'nun hazır COCO

@@ -75,11 +75,14 @@ def release_lock(lock_path: Path) -> None:
     lock_path.unlink(missing_ok=True)
 
 
-def resume(last_weights_path: Path) -> str:
+def resume(last_weights_path: Path, workers: int | None = None) -> str:
     from ultralytics import YOLO
 
     model = YOLO(str(last_weights_path))
-    results = model.train(resume=True)
+    train_kwargs = {"resume": True}
+    if workers is not None:
+        train_kwargs["workers"] = workers
+    results = model.train(**train_kwargs)
     return str(results.save_dir)
 
 
@@ -92,6 +95,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--weights", required=True, help="last.pt checkpoint yolu")
     parser.add_argument("--lock-path", default=str(DEFAULT_LOCK_PATH))
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help=(
+            "DataLoader worker sayisini resume sirasinda override eder (ultralytics "
+            "bunu acikca bellek azaltma amacli resume-override listesinde listeler). "
+            "Dusuk RAM'li makinelerde orijinal egitimdeki workers=8 degerini "
+            "azaltmak icin kullanilir; verilmezse checkpoint'teki deger korunur."
+        ),
+    )
     parser.add_argument("--log-level", default="INFO")
     return parser
 
@@ -107,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        save_dir = resume(Path(args.weights))
+        save_dir = resume(Path(args.weights), workers=args.workers)
         logger.info("Egitim tamamlandi: %s", save_dir)
     finally:
         release_lock(lock_path)
