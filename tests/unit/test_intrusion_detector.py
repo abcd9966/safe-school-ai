@@ -133,3 +133,36 @@ def test_is_time_in_range_overnight_range() -> None:
     assert is_time_in_range(datetime(2026, 1, 1, 23, 0), "22:00-06:00") is True
     assert is_time_in_range(datetime(2026, 1, 1, 3, 0), "22:00-06:00") is True
     assert is_time_in_range(datetime(2026, 1, 1, 12, 0), "22:00-06:00") is False
+
+
+def test_intrusion_tolerates_brief_boundary_jitter() -> None:
+    detector = IntrusionDetector(
+        zones=[ZONE_SQUARE], min_dwell_s=2.0, keypoint_conf_threshold=0.3, max_gap_s=0.3
+    )
+    observations = [
+        _obs(1, 0.0, INSIDE_POINT),
+        _obs(1, 1.0, INSIDE_POINT),
+        _obs(1, 1.1, OUTSIDE_POINT),  # 0.13s kisa sinir titremesi (<= 0.3s)
+        _obs(1, 1.15, INSIDE_POINT),
+        _obs(1, 2.5, INSIDE_POINT),
+    ]
+    tracks = {1: _history(observations)}
+
+    candidates = detector.evaluate(tracks, camera_id="bahce_1", now=2.5)
+    assert len(candidates) == 1
+    assert candidates[0].details["dwell_s"] == 2.5
+
+
+def test_is_time_in_range_weekday_and_weekend_schedules() -> None:
+    wednesday = datetime(2026, 1, 7, 10, 0)  # Carsamba (weekday=2)
+    saturday = datetime(2026, 1, 10, 10, 0)  # Cumartesi (weekday=5)
+    wednesday_night = datetime(2026, 1, 7, 21, 0)
+
+    assert is_time_in_range(wednesday, "weekdays 08:00-17:00") is True
+    assert is_time_in_range(saturday, "weekdays 08:00-17:00") is False
+    assert is_time_in_range(saturday, "weekends") is True
+    assert is_time_in_range(wednesday, "weekends") is False
+    assert is_time_in_range(saturday, "weekends 09:00-18:00") is True
+    assert is_time_in_range(saturday, "off_hours 08:00-17:00") is True
+    assert is_time_in_range(wednesday, "off_hours 08:00-17:00") is False
+    assert is_time_in_range(wednesday_night, "off_hours 08:00-17:00") is True

@@ -1,27 +1,29 @@
 """Ani kalabalik toplanmasi (CROWD) tespiti.
 
 Kisiler arasi mesafe (bbox yuksekligine normalize, CLAUDE.md Bolum 8) ile
-"birlikte" sayilan kisiler bulunur (bagli bilesen / cluster). Su anki kume
-`min_people` esigini karsiliyor VE son `rise_window_s` icinde kume
-buyuklugunun esigin altinda oldugu bir an varsa (yani bu yakin zamanda
-olusmus bir kalabalik, surekli var olan bir kalabalik degil) aday uretilir.
-
-Bu aday, yukselis `rise_window_s` penceresinden cikana kadar HER
-degerlendirmede tekrar uretilir (tek seferlik bir "darbe" degil); zamansal
-dogrulama (k-of-n) ve tekrarlari bastirma (cooldown) alerts/manager.py'nin
-(Faz 4) sorumlulugundadir.
+yogunluk tabanli kume (DBSCAN benzeri cekirdek nokta: en az `min_neighbors`
+komsu) bulunur; boylece tek sira kantin kuyrugu gibi zincirleme dizilimler
+yanlis alarm uretmez. Ayrica zil saatlerinde (`bell_times`) kisi sayisi esigi
+`bell_time_people_multiplier` ile yukselebilir ve canli akista pencere
+icindeki minimum kume boyutu kare basina O(1) gecmisten izlenir.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections import deque
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from itertools import combinations
 
 from safeschool.alerts.models import EventCandidate, EventType, Severity
 from safeschool.analysis.detectors.base import BaseDetector
+from safeschool.analysis.detectors.intrusion import is_time_in_range
 from safeschool.analysis.geometry import Point, foot_point, normalized_distance
 from safeschool.analysis.track_buffer import TrackHistory
 from safeschool.vision.pose_detector import PersonObservation
+
+_COLD_START_BUCKET_S = 0.25
 
 
 class CrowdDetector(BaseDetector):
@@ -31,25 +33,40 @@ class CrowdDetector(BaseDetector):
         radius: float,
         rise_window_s: float,
         keypoint_conf_threshold: float,
+        min_neighbors: int = 3,
+        bell_times: Sequence[str] = (),
+        bell_time_people_multiplier: float = 1.5,
     ) -> None:
         self._min_people = min_people
         self._radius = radius
         self._rise_window_s = rise_window_s
         self._min_confidence = keypoint_conf_threshold
+        self._min_neighbors = min_neighbors
+        self._bell_times = list(bell_times)
+        self._bell_time_people_multiplier = bell_time_people_multiplier
+        self._size_history: dict[str, deque[tuple[float, int]]] = {}
+        self._first_eval_time: dict[str, float] = {}
 
     def evaluate(
         self, tracks: Mapping[int, TrackHistory], camera_id: str, now: float
     ) -> list[EventCandidate]:
         current_size, current_ids = self._largest_cluster_at(tracks, now)
-        if current_size < self._min_people:
+        history = self._record_history(camera_id, now, current_size)
+
+        effective_min_people = self._effective_min_people(now)
+        if current_size < effective_min_people:
             return []
 
         window_start = now - self._rise_window_s
-        min_size_in_window = self._min_cluster_size_in_window(tracks, window_start, now)
-        if min_size_in_window >= self._min_people:
+        min_size_in_window = min(size for _, size in history)
+        if self._first_eval_time[camera_id] > window_start:
+            min_from_tracks = self._min_cluster_size_in_window(tracks, window_start, now)
+            min_size_in_window = min(min_size_in_window, min_from_tracks)
+
+        if min_size_in_window >= effective_min_people:
             return []  # surekli kalabalik: yakin zamanda bir yukselis yok
 
-        score = current_size / self._min_people if self._min_people else 1.0
+        score = current_size / effective_min_people if effective_min_people else 1.0
         return [
             EventCandidate(
                 event_type=EventType.CROWD,
@@ -58,19 +75,53 @@ class CrowdDetector(BaseDetector):
                 camera_id=camera_id,
                 track_ids=tuple(current_ids),
                 timestamp=now,
-                details={"people": current_size, "min_people_in_window": min_size_in_window},
+                details={
+                    "people": current_size,
+                    "effective_min_people": effective_min_people,
+                    "min_people_in_window": min_size_in_window,
+                },
             )
         ]
+
+    def _effective_min_people(self, now: float) -> int:
+        if self._bell_times:
+            now_dt = datetime.fromtimestamp(now)
+            if any(is_time_in_range(now_dt, window) for window in self._bell_times):
+                return math.ceil(self._min_people * self._bell_time_people_multiplier)
+        return self._min_people
+
+    def _record_history(
+        self, camera_id: str, now: float, current_size: int
+    ) -> deque[tuple[float, int]]:
+        history = self._size_history.setdefault(camera_id, deque())
+        if history and now < history[-1][0]:
+            history.clear()
+            self._first_eval_time[camera_id] = now
+
+        if camera_id not in self._first_eval_time:
+            self._first_eval_time[camera_id] = now
+
+        if history and abs(now - history[-1][0]) <= 1e-9:
+            history[-1] = (now, current_size)
+        else:
+            history.append((now, current_size))
+
+        cutoff = now - self._rise_window_s
+        while history and history[0][0] < cutoff - 1e-9:
+            history.popleft()
+        return history
 
     def _min_cluster_size_in_window(
         self, tracks: Mapping[int, TrackHistory], window_start: float, now: float
     ) -> int:
-        sample_times = {window_start, now}
+        bucketed_times: dict[int, float] = {}
         for history in tracks.values():
             for obs in history.observations:
                 if window_start <= obs.timestamp <= now:
-                    sample_times.add(obs.timestamp)
+                    bucket = int(round((obs.timestamp - window_start) / _COLD_START_BUCKET_S))
+                    bucketed_times.setdefault(bucket, obs.timestamp)
 
+        sample_times = {window_start, now, *bucketed_times.values()}
         sizes = [self._largest_cluster_at(tracks, t)[0] for t in sample_times]
         return min(sizes) if sizes else 0
 
@@ -93,19 +144,30 @@ class CrowdDetector(BaseDetector):
                 adjacency[a].add(b)
                 adjacency[b].add(a)
 
-        visited: set[int] = set()
+        eff_min_neighbors = min(self._min_neighbors, max(1, self._min_people - 1))
+        core_nodes = {tid for tid, nbrs in adjacency.items() if len(nbrs) >= eff_min_neighbors}
+        if not core_nodes:
+            return 0, []
+
+        visited_cores: set[int] = set()
         best: list[int] = []
-        for track_id in points:
-            if track_id in visited:
+        for core in core_nodes:
+            if core in visited_cores:
                 continue
-            cluster = self._connected_component(track_id, adjacency, visited)
-            if len(cluster) > len(best):
-                best = cluster
+            core_component = self._core_component(core, core_nodes, adjacency, visited_cores)
+            cluster_set = set(core_component)
+            for node in core_component:
+                cluster_set.update(adjacency[node])
+            if len(cluster_set) > len(best):
+                best = sorted(cluster_set)
         return len(best), best
 
     @staticmethod
-    def _connected_component(
-        start: int, adjacency: dict[int, set[int]], visited: set[int]
+    def _core_component(
+        start: int,
+        core_nodes: set[int],
+        adjacency: dict[int, set[int]],
+        visited: set[int],
     ) -> list[int]:
         stack = [start]
         visited.add(start)
@@ -114,7 +176,7 @@ class CrowdDetector(BaseDetector):
             node = stack.pop()
             component.append(node)
             for neighbor in adjacency[node]:
-                if neighbor not in visited:
+                if neighbor in core_nodes and neighbor not in visited:
                     visited.add(neighbor)
                     stack.append(neighbor)
         return component

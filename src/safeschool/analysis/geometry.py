@@ -18,14 +18,30 @@ _KEYPOINT_INDEX: dict[str, int] = {name: i for i, name in enumerate(COCO_KEYPOIN
 
 
 def keypoint_midpoint(
-    observation: PersonObservation, name_a: str, name_b: str, min_confidence: float
+    observation: PersonObservation,
+    name_a: str,
+    name_b: str,
+    min_confidence: float,
+    *,
+    allow_single: bool = False,
 ) -> Point | None:
-    """Iki keypoint'in orta noktasini dondurur; biri guvensizse None."""
+    """Iki keypoint'in orta noktasini dondurur.
+
+    `allow_single=False` iken biri guvensizse None doner; `allow_single=True`
+    iken tek taraf gorunurse o noktaya duser (yan profilden okluzyon icin).
+    """
     a = observation.keypoints[_KEYPOINT_INDEX[name_a]]
     b = observation.keypoints[_KEYPOINT_INDEX[name_b]]
-    if a.confidence < min_confidence or b.confidence < min_confidence:
-        return None
-    return ((a.x + b.x) / 2, (a.y + b.y) / 2)
+    a_ok = a.confidence >= min_confidence
+    b_ok = b.confidence >= min_confidence
+    if a_ok and b_ok:
+        return ((a.x + b.x) / 2, (a.y + b.y) / 2)
+    if allow_single:
+        if a_ok:
+            return (a.x, a.y)
+        if b_ok:
+            return (b.x, b.y)
+    return None
 
 
 def foot_point(observation: PersonObservation, min_confidence: float) -> Point:
@@ -50,10 +66,15 @@ def foot_point(observation: PersonObservation, min_confidence: float) -> Point:
 def torso_angle_degrees(observation: PersonObservation, min_confidence: float) -> float | None:
     """Omuz-kalca vektorunun dusey eksenle yaptigi aci (derece).
 
-    Ayakta: ~0 derece. Yatay (dusme): ~90 derece. Keypoint'ler guvensizse None.
+    Ayakta: ~0 derece. Yatay (dusme): ~90 derece. Omuz ve kalcanin en az birer
+    taraflari guvenliyse hesaplanir, yoksa None.
     """
-    shoulder_mid = keypoint_midpoint(observation, "left_shoulder", "right_shoulder", min_confidence)
-    hip_mid = keypoint_midpoint(observation, "left_hip", "right_hip", min_confidence)
+    shoulder_mid = keypoint_midpoint(
+        observation, "left_shoulder", "right_shoulder", min_confidence, allow_single=True
+    )
+    hip_mid = keypoint_midpoint(
+        observation, "left_hip", "right_hip", min_confidence, allow_single=True
+    )
     if shoulder_mid is None or hip_mid is None:
         return None
 
@@ -108,3 +129,27 @@ def vertical_drop_speed(y1: float, t1: float, y2: float, t2: float, bbox_height:
     if dt <= 0:
         return 0.0
     return ((y2 - y1) / bbox_height) / dt
+
+
+def bbox_iou(a: BoundingBox, b: BoundingBox) -> float:
+    """Iki sinirlayici kutunun kesişim/birlesim (IoU) orani [0.0, 1.0]."""
+    ix1 = max(a.x1, b.x1)
+    iy1 = max(a.y1, b.y1)
+    ix2 = min(a.x2, b.x2)
+    iy2 = min(a.y2, b.y2)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    inter = (ix2 - ix1) * (iy2 - iy1)
+    area_a = max(0.0, a.width) * max(0.0, a.height)
+    area_b = max(0.0, b.width) * max(0.0, b.height)
+    union = area_a + area_b - inter
+    if union <= 0.0:
+        return 0.0
+    return inter / union
+
+
+def point_in_bbox(point: Point, bbox: BoundingBox, margin: float = 0.0) -> bool:
+    """Nokta, verilen bbox (+opsiyonel piksel payi) icinde mi?"""
+    return (bbox.x1 - margin) <= point[0] <= (bbox.x2 + margin) and (
+        bbox.y1 - margin
+    ) <= point[1] <= (bbox.y2 + margin)

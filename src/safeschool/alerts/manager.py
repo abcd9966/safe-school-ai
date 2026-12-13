@@ -19,7 +19,13 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from safeschool.alerts.models import Event, EventCandidate, EventStatus, EventType
+from safeschool.alerts.models import Event, EventCandidate, EventStatus, EventType, Severity
+
+_SEVERITY_RANK: dict[Severity, int] = {
+    Severity.INFO: 0,
+    Severity.WARNING: 1,
+    Severity.CRITICAL: 2,
+}
 
 _VALID_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
     EventStatus.NEW: frozenset({EventStatus.UNDER_REVIEW, EventStatus.TIMED_OUT}),
@@ -121,6 +127,8 @@ class AlertManager:
                 state.event.last_seen_at = now
                 state.event.score = candidate.score
                 state.event.details = candidate.details
+                if _SEVERITY_RANK[candidate.severity] > _SEVERITY_RANK[state.event.severity]:
+                    state.event.severity = candidate.severity
                 continue
             if sum(state.window) >= self._confirm_k:
                 event = self._create_event(candidate, now)

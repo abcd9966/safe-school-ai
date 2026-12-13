@@ -17,10 +17,11 @@ def _candidate(
     track_ids: tuple[int, ...] = (1,),
     score: float = 1.0,
     zone_name: str | None = None,
+    severity: Severity = Severity.WARNING,
 ) -> EventCandidate:
     return EventCandidate(
         event_type=event_type,
-        severity=Severity.WARNING,
+        severity=severity,
         score=score,
         camera_id=camera_id,
         track_ids=track_ids,
@@ -233,3 +234,28 @@ def test_get_event_returns_stored_event() -> None:
 
     assert manager.get_event(event.id) is event
     assert manager.get_event(999) is None
+
+
+def test_active_event_severity_escalates_monotonically() -> None:
+    manager = _make_manager()
+    created: list = []
+    for tick in range(CONFIRM_K):
+        created = manager.process(
+            [_candidate(event_type=EventType.FIGHT, track_ids=(1, 2), severity=Severity.WARNING)],
+            now=float(tick),
+        )
+    event = created[0]
+    assert event.severity == Severity.WARNING
+
+    manager.process(
+        [_candidate(event_type=EventType.FIGHT, track_ids=(1, 2), severity=Severity.CRITICAL)],
+        now=float(CONFIRM_K),
+    )
+    assert event.severity == Severity.CRITICAL
+
+    # Sonraki karelerde WARNING gelse bile aktif olay geriye dusmemeli
+    manager.process(
+        [_candidate(event_type=EventType.FIGHT, track_ids=(1, 2), severity=Severity.WARNING)],
+        now=float(CONFIRM_K + 1),
+    )
+    assert event.severity == Severity.CRITICAL
