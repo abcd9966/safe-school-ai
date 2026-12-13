@@ -35,6 +35,7 @@ from safeschool.analysis.detectors.smoke_fire import SmokeFireDetector
 from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
+from safeschool.analysis.pose_fight_classifier import TorchPoseFightVerifier
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.config import SafeSchoolConfig, SourceConfig
 from safeschool.ingest.video_source import Frame, VideoSource
@@ -68,9 +69,13 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
     hesaplar; sabit bir sure kodda gomulmez, config'ten turetilir."""
     margin = 5.0
     return max(
-        config.detectors.fall.immobile_seconds + margin,
+        config.detectors.fall.immobile_seconds + config.detectors.fall.fall_window_s + margin,
         config.detectors.intrusion.min_dwell_s + margin,
-        config.detectors.fight.window_s + margin,
+        max(
+            config.detectors.fight.window_s,
+            config.detectors.fight.critical_duration_s * 1.5,
+        )
+        + margin,
         config.detectors.crowd.rise_window_s + margin,
         config.detectors.climb.min_duration_s + margin,
         2 * config.detectors.panic.reference_window_s + margin,
@@ -80,11 +85,22 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
 def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetector]:
     conf_th = config.model.keypoint_conf_threshold
     zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
+    fight_cfg = config.detectors.fight
+    fight_verifier = (
+        TorchPoseFightVerifier(
+            weights=fight_cfg.verifier_weights,
+            device=config.model.device,
+            min_confidence=conf_th,
+        )
+        if fight_cfg.verifier_weights is not None
+        else None
+    )
     return [
         IntrusionDetector(
             zones=zones_for_camera,
             min_dwell_s=config.detectors.intrusion.min_dwell_s,
             keypoint_conf_threshold=conf_th,
+            max_gap_s=config.detectors.intrusion.max_gap_s,
         ),
         FallDetector(
             torso_angle_deg=config.detectors.fall.torso_angle_deg,
@@ -92,19 +108,30 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             hip_drop_speed=config.detectors.fall.hip_drop_speed,
             immobile_seconds=config.detectors.fall.immobile_seconds,
             keypoint_conf_threshold=conf_th,
+            fall_window_s=config.detectors.fall.fall_window_s,
+            height_collapse_ratio=config.detectors.fall.height_collapse_ratio,
+            immobile_max_displacement=config.detectors.fall.immobile_max_displacement,
         ),
         CrowdDetector(
             min_people=config.detectors.crowd.min_people,
             radius=config.detectors.crowd.radius,
             rise_window_s=config.detectors.crowd.rise_window_s,
             keypoint_conf_threshold=conf_th,
+            min_neighbors=config.detectors.crowd.min_neighbors,
+            bell_times=config.detectors.crowd.bell_times,
+            bell_time_people_multiplier=config.detectors.crowd.bell_time_people_multiplier,
         ),
         FightDetector(
-            proximity=config.detectors.fight.proximity,
-            wrist_speed=config.detectors.fight.wrist_speed,
-            min_duration_s=config.detectors.fight.min_duration_s,
-            window_s=config.detectors.fight.window_s,
+            proximity=fight_cfg.proximity,
+            wrist_speed=fight_cfg.wrist_speed,
+            min_duration_s=fight_cfg.min_duration_s,
+            window_s=fight_cfg.window_s,
             keypoint_conf_threshold=conf_th,
+            critical_duration_s=fight_cfg.critical_duration_s,
+            direction_cos_threshold=fight_cfg.direction_cos_threshold,
+            overlap_iou_threshold=fight_cfg.overlap_iou_threshold,
+            verifier=fight_verifier,
+            verifier_threshold=fight_cfg.verifier_threshold,
         ),
         ClimbDetector(
             zones=zones_for_camera,
@@ -134,7 +161,11 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
         return None
 
     return WeaponDetector(
-        detector=YoloWeaponDetector(weights=weapon_config.model_weights, conf=weapon_config.conf),
+        detector=YoloWeaponDetector(
+            weights=weapon_config.model_weights,
+            conf=weapon_config.conf,
+            device=config.model.device,
+        ),
         crop_size_ratio=weapon_config.crop_size_ratio,
         keypoint_conf_threshold=config.model.keypoint_conf_threshold,
         enabled_cameras=weapon_config.enabled_cameras,
@@ -151,7 +182,9 @@ def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | N
 
     return SmokeFireDetector(
         detector=YoloSmokeFireDetector(
-            weights=smoke_fire_config.model_weights, conf=smoke_fire_config.conf
+            weights=smoke_fire_config.model_weights,
+            conf=smoke_fire_config.conf,
+            device=config.model.device,
         )
     )
 
@@ -165,7 +198,11 @@ def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleD
 
     vehicle_config = config.detectors.vehicle
     return VehicleDetector(
-        detector=YoloObjectDetector(weights=vehicle_config.model_weights, conf=vehicle_config.conf),
+        detector=YoloObjectDetector(
+            weights=vehicle_config.model_weights,
+            conf=vehicle_config.conf,
+            device=config.model.device,
+        ),
         zones=zones_for_camera,
         school_hours=config.schedule.school_hours.weekdays,
     )
@@ -183,7 +220,9 @@ def build_unattended_detector(
     unattended_config = config.detectors.unattended
     return UnattendedDetector(
         detector=YoloObjectDetector(
-            weights=unattended_config.model_weights, conf=unattended_config.conf
+            weights=unattended_config.model_weights,
+            conf=unattended_config.conf,
+            device=config.model.device,
         ),
         zones=zones_for_camera,
         school_hours=config.schedule.school_hours.weekdays,
@@ -261,7 +300,13 @@ class Pipeline:
                 conf=config.model.conf,
                 device=config.model.device,
             ),
-            track_buffer=TrackBuffer(window_seconds=_track_buffer_window_seconds(config)),
+            track_buffer=TrackBuffer(
+                window_seconds=_track_buffer_window_seconds(config),
+                smooth_keypoints=config.model.smooth_keypoints,
+                min_cutoff=config.model.smooth_min_cutoff,
+                beta=config.model.smooth_beta,
+                min_confidence=config.model.keypoint_conf_threshold,
+            ),
             detectors=build_detectors(config, source.id),
             alert_manager=AlertManager(
                 confirm_k=config.alerts.confirm_k,

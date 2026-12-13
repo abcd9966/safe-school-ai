@@ -11,6 +11,10 @@ model:
   conf: 0.4
   device: auto # auto | cpu | cuda
   keypoint_conf_threshold: 0.3
+  # One-Euro keypoint yumusatma: durgun gurultuyu bastirir, hizli harekette gecikmeyi azaltir.
+  smooth_keypoints: true
+  smooth_min_cutoff: 1.0
+  smooth_beta: 1.5
 
 zones:
   - name: cati_merdiveni
@@ -28,17 +32,31 @@ detectors:
     aspect_ratio: 1.0
     hip_drop_speed: 1.2
     immobile_seconds: 10
+    fall_window_s: 1.5
+    height_collapse_ratio: 0.5
+    immobile_max_displacement: 0.15
   fight:
     proximity: 0.8
     wrist_speed: 2.5
     min_duration_s: 1.5
     window_s: 3.0
+    critical_duration_s: 5.0
+    direction_cos_threshold: 0.3
+    overlap_iou_threshold: 0.1
+    # Yalnizca keypoint dizisi uzerinde calisan ikincil kavga dogrulayicisi
+    # (egitilmis RWF-2000 iskelet modeli saglanana kadar null ile kapalidir).
+    verifier_weights: null
+    verifier_threshold: 0.5
   crowd:
     min_people: 8
     radius: 1.5
     rise_window_s: 10
+    min_neighbors: 3
+    bell_times: []
+    bell_time_people_multiplier: 1.5
   intrusion:
     min_dwell_s: 2.0
+    max_gap_s: 0.3
   climb:
     # CLAUDE.md Bolum 12.1, sira 2. Cit hatti `zones` altinda ince bir
     # poligon olarak tanimlanir. Topu almak icin kisaca cite uzanmayi

@@ -43,15 +43,20 @@ class YoloSmokeFireDetector:
     (`detectors.smoke_fire.model_weights`) gelir.
     """
 
-    def __init__(self, weights: str, conf: float) -> None:
+    def __init__(
+        self, weights: str, conf: float, device: Literal["auto", "cpu", "cuda"] = "auto"
+    ) -> None:
         self._model = YOLO(weights)
         self._conf = conf
+        self._device = None if device == "auto" else device
 
     def detect(self, frame_image: np.ndarray) -> list[SmokeFireDetection]:
         if frame_image.size == 0:
             return []
 
-        results = self._model.predict(frame_image, conf=self._conf, verbose=False)
+        results = self._model.predict(
+            frame_image, conf=self._conf, device=self._device, verbose=False
+        )
         result = results[0]
         if result.boxes is None or len(result.boxes) == 0:
             return []

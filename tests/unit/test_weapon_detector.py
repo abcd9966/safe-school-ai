@@ -39,8 +39,10 @@ class _FakeYOLO:
         self.next_result = _FakeResult(boxes=None, names={})
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, verbose):  # noqa: ANN001 - test ikizi
-        self.predict_calls.append({"image": image, "conf": conf, "verbose": verbose})
+    def predict(self, image, conf, device, verbose):  # noqa: ANN001 - test ikizi
+        self.predict_calls.append(
+            {"image": image, "conf": conf, "device": device, "verbose": verbose}
+        )
         return [self.next_result]
 
 
@@ -58,6 +60,26 @@ def test_detect_returns_detections_from_result(monkeypatch: pytest.MonkeyPatch) 
     detections = detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
     assert detections == [WeaponDetection(label="handgun", confidence=pytest.approx(0.9))]
     assert fake.predict_calls[0]["conf"] == 0.5
+
+
+def test_detect_forwards_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(weapon_detector_module, "YOLO", _FakeYOLO)
+    detector = YoloWeaponDetector(weights="weapon.pt", conf=0.5, device="cuda")
+
+    detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
+    fake = _FakeYOLO.last_instance
+    assert fake is not None
+    assert fake.predict_calls[0]["device"] == "cuda"
+
+
+def test_detect_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(weapon_detector_module, "YOLO", _FakeYOLO)
+    detector = YoloWeaponDetector(weights="weapon.pt", conf=0.5, device="auto")
+
+    detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
+    fake = _FakeYOLO.last_instance
+    assert fake is not None
+    assert fake.predict_calls[0]["device"] is None
 
 
 def test_detect_returns_empty_when_no_boxes(monkeypatch: pytest.MonkeyPatch) -> None:

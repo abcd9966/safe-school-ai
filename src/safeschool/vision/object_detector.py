@@ -9,7 +9,7 @@ bu ortak altyapiyi kullanir.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import numpy as np
 from ultralytics import YOLO
@@ -38,15 +38,23 @@ class ObjectDetectorProtocol(Protocol):
 class YoloObjectDetector:
     """Ultralytics YOLO'nun hazir COCO-80 siniflarini kullanan genel nesne dedektoru."""
 
-    def __init__(self, weights: str = "yolo11n.pt", conf: float = 0.4) -> None:
+    def __init__(
+        self,
+        weights: str = "yolo11n.pt",
+        conf: float = 0.4,
+        device: Literal["auto", "cpu", "cuda"] = "auto",
+    ) -> None:
         self._model = YOLO(weights)
         self._conf = conf
+        self._device = None if device == "auto" else device
 
     def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
         if frame_image.size == 0:
             return []
 
-        results = self._model.predict(frame_image, conf=self._conf, verbose=False)
+        results = self._model.predict(
+            frame_image, conf=self._conf, device=self._device, verbose=False
+        )
         result = results[0]
         if result.boxes is None or len(result.boxes) == 0:
             return []

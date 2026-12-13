@@ -26,6 +26,9 @@ class ModelConfig(BaseModel):
     # Bir keypoint'in geometri hesaplarinda (govde acisi, ayak noktasi vb.)
     # guvenilir sayilmasi icin gereken en az guven skoru.
     keypoint_conf_threshold: float = Field(default=0.3, gt=0, le=1)
+    smooth_keypoints: bool = True
+    smooth_min_cutoff: float = Field(default=1.0, gt=0)
+    smooth_beta: float = Field(default=1.5, ge=0)
 
 
 class ZoneConfig(BaseModel):
@@ -48,6 +51,9 @@ class FallDetectorConfig(BaseModel):
     aspect_ratio: float
     hip_drop_speed: float
     immobile_seconds: float = Field(gt=0)
+    fall_window_s: float = Field(default=1.5, gt=0)
+    height_collapse_ratio: float = Field(default=0.5, gt=0, lt=1.0)
+    immobile_max_displacement: float = Field(default=0.15, gt=0)
 
 
 class FightDetectorConfig(BaseModel):
@@ -55,16 +61,25 @@ class FightDetectorConfig(BaseModel):
     wrist_speed: float = Field(gt=0)
     min_duration_s: float = Field(gt=0)
     window_s: float = Field(gt=0)
+    critical_duration_s: float = Field(default=5.0, gt=0)
+    direction_cos_threshold: float = Field(default=0.3, ge=-1.0, le=1.0)
+    overlap_iou_threshold: float = Field(default=0.1, ge=0.0, le=1.0)
+    verifier_weights: str | None = None
+    verifier_threshold: float = Field(default=0.5, gt=0, le=1.0)
 
 
 class CrowdDetectorConfig(BaseModel):
     min_people: int = Field(gt=0)
     radius: float = Field(gt=0)
     rise_window_s: float = Field(gt=0)
+    min_neighbors: int = Field(default=3, ge=1)
+    bell_times: list[str] = Field(default_factory=list)
+    bell_time_people_multiplier: float = Field(default=1.5, gt=1.0)
 
 
 class IntrusionDetectorConfig(BaseModel):
     min_dwell_s: float = Field(gt=0)
+    max_gap_s: float = Field(default=0.3, ge=0.0)
 
 
 class ClimbDetectorConfig(BaseModel):

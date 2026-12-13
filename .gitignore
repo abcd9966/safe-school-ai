@@ -12,6 +12,8 @@ dist/
 data/
 outputs/
 runs/
+runs*/
+results*/
 
 # Veritabani ve model agirliklari
 *.db

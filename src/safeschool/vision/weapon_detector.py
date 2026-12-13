@@ -35,15 +35,20 @@ class YoloWeaponDetector:
     config'den (`detectors.weapon.model_weights`) gelir.
     """
 
-    def __init__(self, weights: str, conf: float) -> None:
+    def __init__(
+        self, weights: str, conf: float, device: Literal["auto", "cpu", "cuda"] = "auto"
+    ) -> None:
         self._model = YOLO(weights)
         self._conf = conf
+        self._device = None if device == "auto" else device
 
     def detect(self, crop_image: np.ndarray) -> list[WeaponDetection]:
         if crop_image.size == 0:
             return []
 
-        results = self._model.predict(crop_image, conf=self._conf, verbose=False)
+        results = self._model.predict(
+            crop_image, conf=self._conf, device=self._device, verbose=False
+        )
         result = results[0]
         if result.boxes is None or len(result.boxes) == 0:
             return []

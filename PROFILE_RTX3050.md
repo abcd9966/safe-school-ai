@@ -1,0 +1,142 @@
+# RTX 3050 FPS / VRAM Profili
+
+RTX 3050 6GB Laptop GPU (CUDA) üzerinde `scripts/profile_fps_vram.py` ile ölçülmüştür.
+Sentetik (rastgele) 640x640 kareler, 50 ölçüm + 10 ısınma karesi. Gerçek görüntü
+kullanılmamıştır (CLAUDE.md gizlilik ilkesi).
+
+> Ölçümü yeniden üretmek için:
+> ```
+> python scripts/profile_fps_vram.py --weights <agirlik.pt> --device cuda --imgsz 640
+> ```
+
+## Sonuçlar (640px, CUDA)
+
+| Model | Ağırlık | FPS | Gecikme ort. | Yerleşik VRAM | Çıkarım piki | Toplam pik |
+|---|---|---:|---:|---:|---:|---:|
+| Poz (nano, her zaman açık) | `yolo11n-pose.pt` | ~85–103 | ~10 ms | 43 MB | 67 MB | 110 MB |
+| Nesne/araç (COCO) | `yolo11n.pt` | ~110 | ~9 ms | ~43 MB | ~66 MB | ~110 MB |
+| Smoke/fire (yolo11m) | `smoke_fire_m_v2/best.pt` | ~38 | ~26 ms | 109 MB | 189 MB | 298 MB |
+| Weapon (yolo11m) @640 | `runsweapon/weapon_m/best.pt` | ~40 | ~25 ms | 109 MB | 189 MB | 298 MB |
+| Weapon (yolo11m) @320 | `runsweapon/weapon_m/best.pt` | ~98 | ~10 ms | — | — | 238 MB |
+
+**Yorum:**
+- Her model CLAUDE.md Bölüm 9 hedefini (≥10 FPS) RTX 3050'de rahatça geçer.
+- VRAM 6 GB'a göre çok düşük; poz + nesne + smoke_fire + weapon modelleri
+  **eş zamanlı** yüklendiğinde toplam yerleşik ~370 MB, çıkarım pikleriyle <1.5 GB
+  kalır — 6 GB'a rahat sığar.
+- Çıkarım VRAM'i tek kare (batch=1) içindir; çoklu kamera paralel çalıştırılırsa
+  pik bununla ölçekler.
+
+### WEAPON gerçek çalışma maliyeti (önemli nüans)
+
+Weapon dedektörü tam kareyi değil, **kişi başına el kırpıntılarını** tarar
+(`extract_hand_crops`, ~2 bilek/kişi). Yani gecikme = *kişi sayısı × kırpıntı-başı
+çıkarım*. Kırpıntı küçük olduğu için 320px ölçümü (~10 ms/kırpıntı) daha gerçekçidir:
+- Giriş kamerası/turnike (yakın, ~2–3 kişi → 4–6 kırpıntı): ~40–60 ms ≈ 16–25 FPS.
+  CLAUDE.md 2.1 "tespitten uyarıya ≤2 sn" hedefinin çok altında. ✓
+- Kalabalık bahçe (10+ kişi): kırpıntı sayısıyla doğrusal artar; bu yüzden weapon
+  yalnızca `enabled_cameras` (giriş kamerası) üzerinde çalışır — tasarım gereği.
+
+## weapon_m eğitim durumu ve hedefler
+
+`runsweapon/weapon_m` (yolo11m, 48 epoch) **val metrikleri**:
+
+| Metrik | Değer | CLAUDE.md 2.1 hedefi | Durum |
+|---|---:|---:|:--:|
+| precision(B) | %92.1 | ≥ %90 | ✓ |
+| recall(B) | %86.1 | ≥ %85 | ✓ |
+| mAP50 | %91.0 | — | — |
+| mAP50-95 | %67.8 | — | — |
+
+Sınıflar: `handgun`, `long_gun`, `knife` (kod beklentisiyle birebir uyumlu).
+
+**Önemli:** Bu sayılar genel val-seti metrikleridir. CLAUDE.md 2.1, modülün pilotta
+açılması için ek olarak şunları şart koşar ve bunlar **henüz ölçülmedi**:
+- Zor negatiflerle (telefon, şemsiye, sopa, oyuncak tabanca…) test — yanlış alarm
+  ≤ 1/kamera-gün.
+- Farklı ışık/mesafe/açı altında ayrı performans raporu.
+
+Bu yüzden `configs/default.yaml` → `detectors.weapon.model_weights` **`null`**
+(kapalı) kalmaya devam eder. Aşağıdaki config yalnızca kontrollü deneme içindir.
+
+## Zor negatif değerlendirmesi (modülü açmadan önceki son kapı)
+
+`scripts/evaluate_weapon_hard_negatives.py`, üretimdeki yolu birebir yansıtır
+(poz → `extract_hand_crops` → weapon). Verilen klasördeki tüm görüntüler negatiftir;
+modelin ürettiği her tespit yanlış alarmdır.
+
+```
+python scripts/evaluate_weapon_hard_negatives.py \
+    --images data/hard_negatives --device cuda \
+    --pose-weights yolo11n-pose.pt \
+    --weapon-weights runsweapon/weapon_m/weights/best.pt
+```
+
+Beklenen klasör yapısı (alt klasörler = kategori, rapora kırılım olarak girer):
+
+```
+data/hard_negatives/
+    phone/      *.jpg   # telefon tutan kisiler
+    umbrella/   *.jpg   # semsiye
+    stick/      *.jpg   # sopa
+    toy_gun/    *.jpg   # oyuncak/replika tabanca
+```
+
+Çıktı bir **conf-eşik taraması**dır: her eşikte kaç görüntünün yanlış alarm ürettiği.
+Hedef, bu set üzerinde FP görüntü ~0 olacak eşiği bulup `detectors.weapon.conf`'a
+yazmak; ardından `recall`'ın hâlâ ≥%85 kaldığını pozitif sette doğrulamak.
+
+### İlk sonuç (13 benzersiz görsel)
+
+Not: Set 37 dosya içeriyordu ama 6 görsel aynı anda birden çok kategori klasörüne
+kopyalandığı için (her sahnede birden çok tür nesne var) yalnızca **13 benzersiz**
+görsel var. Script içerik-hash'iyle tekilleştirir (`--no-dedupe` ile kapatılabilir);
+aşağıdaki sayılar 13 benzersiz görsel üzerinedir (78 el kırpıntısı).
+
+| conf | FP görüntü | FP oran | FP kırpıntı | baskın sınıf |
+|---:|---:|---:|---:|---|
+| 0.25 | 6 | %46.2 | 12 | handgun:5, knife:6 |
+| 0.40 | 3 | %23.1 | 6 | handgun:4, knife:2 |
+| 0.50 | 2 | %15.4 | 4 | handgun:4 |
+| 0.60 | 1 | %7.7 | 1 | handgun:1 |
+| **0.70** | **0** | **%0.0** | **0** | — |
+| 0.80 | 0 | %0.0 | 0 | — |
+
+**Kategori kırılımı @conf=0.50:** yanlış alarmların tamamı kalabalık/karışık
+(`all_items`) sahnelerden (2/6). Tek nesneli basit zor negatifler
+(phone/stick/toy_gun/umbrella) **0 yanlış alarm** veriyor.
+
+**Yorum:**
+- Varsayılan `conf=0.50`'de FP oranı %15.4; dağıtım için hâlâ yüksek. Model, baskın
+  olarak **handgun** halüsine ediyor; bunlar kalabalık/uzak sahnelerde (eller minik)
+  çıkıyor. Bu, weapon'ın neden yalnızca yakın giriş kamerasında çalışması gerektiğini
+  (CLAUDE.md 2.1) doğruluyor.
+- Bu küçük sette **conf=0.70** FP'yi sıfırlıyor.
+
+**Ama kapı HENÜZ geçilmedi** — iki nedenle:
+1. 13 benzersiz görüntü, "≤1/kamera-gün" iddiası için istatistiksel olarak yetersiz.
+   Daha büyük/çeşitli (özellikle yakın giriş kamerası açısında) bir set gerekir.
+2. `conf=0.70`'te recall ölçülmedi; büyük olasılıkla ≥%85 hedefinin altına düşer
+   (val recall %86 eğitim varsayılan eşiğindeydi). 0.70'te pozitif sette recall
+   doğrulanmadan modül açılamaz.
+
+Dolayısıyla `detectors.weapon.model_weights` **`null`** (kapalı) kalır.
+
+> Görüntü toplama kuralı (CLAUDE.md 2.1): kapalı alanda, yetişkin gözetiminde,
+> açıkça oyuncak/replika nesnelerle. Kamu alanında çekim yapılmaz.
+
+## Ağırlıkları bağlama (kontrollü deneme config'i)
+
+```yaml
+model:
+  device: cuda            # RTX 3050 -> GPU'ya git (artik tum dedektorlere aktariliyor)
+detectors:
+  weapon:
+    model_weights: runsweapon/weapon_m/weights/best.pt
+    enabled_cameras: [giris_kapisi]   # yalnizca yakin mesafe giris kamerasi
+  smoke_fire:
+    model_weights: "results (1)/runs/smoke_fire_m_v2/weights/best.pt"
+```
+
+> `device` artık yalnızca poz dedektörüne değil, weapon/vehicle/unattended/
+> smoke_fire dedektörlerine de aktarılıyor (`pipeline.py` build_* fonksiyonları).

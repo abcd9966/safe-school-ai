@@ -126,3 +126,9 @@ def test_weapon_enabled_cameras_with_known_camera_is_valid() -> None:
     config = SafeSchoolConfig.model_validate(ok)
     assert config.detectors.weapon.enabled_cameras == ["bahce_1"]
     assert config.detectors.weapon.model_weights == "weapon.pt"
+
+
+def test_fight_pose_verifier_defaults_to_disabled() -> None:
+    config = SafeSchoolConfig.model_validate(VALID_CONFIG)
+    assert config.detectors.fight.verifier_weights is None
+    assert config.detectors.fight.verifier_threshold == 0.5
