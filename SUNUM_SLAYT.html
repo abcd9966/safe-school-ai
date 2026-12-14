@@ -1,0 +1,432 @@
+<title>SAFE SCHOOL AI — Sunum</title>
+<style>
+  :root {
+    --ink: #0e1620;
+    --ink-2: #13202c;
+    --panel: #18252f;
+    --line: #2a3a47;
+    --text: #eaf1f6;
+    --muted: #93a6b4;
+    --faint: #64798a;
+    --accent: #37cabf;
+    --accent-dim: #1f7d78;
+    --bilgi: #5aa2ff;
+    --uyari: #f3ab3d;
+    --kritik: #ff6258;
+    --ok: #4fd38a;
+    --sans: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* ---- deck mechanics ---- */
+  .deck { position: relative; width: 100vw; height: 100vh; }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: clamp(2.2rem, 6vw, 6rem);
+    padding-bottom: clamp(3.4rem, 7vw, 6.5rem);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(14px);
+    transition: opacity .45s ease, transform .45s ease;
+    background:
+      radial-gradient(120% 90% at 85% -10%, rgba(55,202,191,.08), transparent 55%),
+      linear-gradient(180deg, var(--ink-2), var(--ink));
+  }
+  .slide.active { opacity: 1; visibility: visible; transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide { transition: opacity .2s linear; transform: none; }
+  }
+
+  /* ---- top progress ---- */
+  .progress {
+    position: fixed; top: 0; left: 0; height: 3px;
+    background: var(--accent); z-index: 10;
+    transition: width .45s ease;
+  }
+
+  /* ---- footer eyebrow ---- */
+  .foot {
+    position: fixed; left: clamp(2.2rem, 6vw, 6rem);
+    right: clamp(2.2rem, 6vw, 6rem); bottom: clamp(1.4rem, 3vw, 2.4rem);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: .72rem; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--faint); z-index: 10;
+  }
+  .foot .brand { color: var(--muted); font-weight: 600; }
+  .foot .brand b { color: var(--accent); }
+  .foot .count { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* ---- shared type ---- */
+  .eyebrow {
+    font-size: clamp(.7rem, 1.1vw, .82rem);
+    letter-spacing: .26em; text-transform: uppercase;
+    color: var(--accent); font-weight: 700; margin-bottom: 1.3rem;
+    display: flex; align-items: center; gap: .7rem;
+  }
+  .eyebrow::before {
+    content: ""; width: 26px; height: 2px; background: var(--accent);
+    display: inline-block;
+  }
+  h1 {
+    font-size: clamp(2.6rem, 7vw, 5.6rem);
+    line-height: .98; margin: 0; font-weight: 800;
+    letter-spacing: -.03em; text-wrap: balance;
+  }
+  h2 {
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    line-height: 1.05; margin: 0 0 1.8rem; font-weight: 750;
+    letter-spacing: -.02em; text-wrap: balance;
+    max-width: 20ch;
+  }
+  .lead {
+    font-size: clamp(1.05rem, 2vw, 1.4rem);
+    color: var(--muted); max-width: 52ch; line-height: 1.5;
+    font-weight: 400;
+  }
+  .accent { color: var(--accent); }
+
+  /* ---- title slide ---- */
+  .title-sys {
+    font-family: var(--mono); font-size: .8rem; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--faint); margin-top: 2.4rem;
+    display: flex; gap: 1.4rem; flex-wrap: wrap;
+  }
+  .title-sys span { display: flex; align-items: center; gap: .5rem; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+  /* ---- chips (severity = system's own scale) ---- */
+  .chip {
+    display: inline-flex; align-items: center; gap: .45rem;
+    font-size: .74rem; letter-spacing: .08em; text-transform: uppercase;
+    font-weight: 700; padding: .3rem .7rem; border-radius: 999px;
+    border: 1px solid currentColor;
+  }
+  .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .c-bilgi { color: var(--bilgi); }
+  .c-uyari { color: var(--uyari); }
+  .c-kritik { color: var(--kritik); }
+
+  /* ---- generic cards ---- */
+  .grid { display: grid; gap: 1rem; }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 1.3rem 1.4rem;
+  }
+  .card h3 {
+    margin: 0 0 .5rem; font-size: 1.05rem; font-weight: 700;
+    letter-spacing: -.01em;
+  }
+  .card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.5; }
+  .card .k {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--faint); margin-bottom: .7rem;
+  }
+
+  /* ---- architecture flow ---- */
+  .flow { display: flex; flex-direction: column; gap: 1rem; max-width: 60rem; }
+  .flow-row { display: flex; align-items: stretch; gap: .6rem; flex-wrap: wrap; }
+  .node {
+    flex: 1 1 0; min-width: 120px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: .9rem 1rem; display: flex; flex-direction: column; gap: .25rem;
+  }
+  .node .nt { font-weight: 700; font-size: .98rem; }
+  .node .ns { font-size: .78rem; color: var(--faint); font-family: var(--mono); }
+  .node.hl { border-color: var(--accent-dim); background: linear-gradient(180deg, rgba(55,202,191,.1), var(--panel)); }
+  .arrow { align-self: center; color: var(--accent); font-size: 1.3rem; }
+
+  /* ---- metrics table ---- */
+  table { border-collapse: collapse; width: 100%; max-width: 54rem; }
+  th, td {
+    text-align: left; padding: .8rem 1rem; border-bottom: 1px solid var(--line);
+    font-size: 1rem;
+  }
+  th {
+    font-size: .72rem; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--faint); font-weight: 600;
+  }
+  td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .pass { color: var(--ok); font-weight: 700; }
+  .fail { color: var(--kritik); font-weight: 700; }
+
+  /* ---- terminal block ---- */
+  .term {
+    background: #0a1118; border: 1px solid var(--line); border-radius: 12px;
+    font-family: var(--mono); font-size: clamp(.78rem, 1.3vw, .95rem);
+    padding: 1.3rem 1.5rem; max-width: 56rem; line-height: 1.75;
+    overflow-x: auto;
+  }
+  .term .cmd { color: var(--text); }
+  .term .cmd::before { content: "$ "; color: var(--accent); }
+  .term .out { color: var(--faint); }
+  .term .hl { color: var(--ok); }
+
+  /* ---- two-column split ---- */
+  .split { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
+  @media (max-width: 820px) {
+    .split, .g2, .g3 { grid-template-columns: 1fr; }
+    body { overflow: auto; }
+  }
+
+  ul.clean { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .9rem; }
+  ul.clean li { display: flex; gap: .8rem; align-items: flex-start; font-size: 1.05rem; line-height: 1.45; color: var(--text); }
+  ul.clean li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: .55rem; border-radius: 2px; background: var(--accent); }
+  ul.clean li b { font-weight: 700; }
+  ul.clean li span { color: var(--muted); }
+
+  .big-num { font-family: var(--mono); font-size: clamp(2.4rem, 6vw, 4rem); font-weight: 800; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+  .note { margin-top: 1.6rem; font-size: .9rem; color: var(--faint); max-width: 56ch; line-height: 1.5; border-left: 2px solid var(--line); padding-left: 1rem; }
+
+  .hint { position: fixed; right: 1.2rem; top: 1.2rem; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); z-index: 10; font-family: var(--mono); }
+</style>
+
+<div class="progress" id="progress"></div>
+<div class="hint">← → gezinme</div>
+
+<div class="deck" id="deck">
+
+  <!-- 1 — TITLE -->
+  <section class="slide active">
+    <div class="eyebrow">Gizlilik odaklı erken uyarı sistemi</div>
+    <h1>SAFE SCHOOL<span class="accent">&nbsp;AI</span></h1>
+    <p class="lead" style="margin-top:1.6rem">
+      Okul bahçesi kameralarından gerçek zamanlı güvenlik olayı tespiti.
+      Bir <b class="accent">karar destek aracı</b> — karar verici değil.
+      Her uyarı bir "olası olay"dır ve insan doğrulamasından geçer.
+    </p>
+    <div class="title-sys">
+      <span><i class="dot"></i> YOLO-Pose + ByteTrack</span>
+      <span><i class="dot"></i> Kural tabanlı dedektörler</span>
+      <span><i class="dot"></i> FastAPI · Streamlit · SQLite</span>
+    </div>
+  </section>
+
+  <!-- 2 — PRIVACY / ETHICS -->
+  <section class="slide">
+    <div class="eyebrow">Değiştirilemez kurallar</div>
+    <h2>Gizlilik, tasarımın merkezinde</h2>
+    <div class="grid g3">
+      <div class="card">
+        <div class="k">Toplanmayan</div>
+        <h3>Kimlik yok</h3>
+        <p>Yüz tanıma, biyometri, kişi yeniden tanıma ve davranış profili yok. Hiçbir tabloda kalıcı kişi tanımlayıcısı tutulmaz.</p>
+      </div>
+      <div class="card">
+        <div class="k">Nasıl çalışır</div>
+        <h3>Yalnızca iskelet</h3>
+        <p>Dedektörler piksele değil, iskelet/bbox dizilerine bakar. Bu sayede video olmadan, sentetik veriyle test edilebilir.</p>
+      </div>
+      <div class="card">
+        <div class="k">Karar</div>
+        <h3>İnsan doğrular</h3>
+        <p>Sistem hiçbir olayı kendi başına "doğrulandı" yapamaz. 112 otomatik aranmaz — operatöre kontrol listesi gösterilir.</p>
+      </div>
+    </div>
+    <p class="note">Baş bölgesi bulanıklaştırma · erişim kaydı (audit log) · suçlayıcı dil yok: "olası düşme — kontrol ediniz".</p>
+  </section>
+
+  <!-- 3 — ARCHITECTURE -->
+  <section class="slide">
+    <div class="eyebrow">Mimari</div>
+    <h2>Kaynaktan panele, tek akış</h2>
+    <div class="flow">
+      <div class="flow-row">
+        <div class="node"><span class="nt">Video</span><span class="ns">webcam · dosya · RTSP</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><span class="nt">Poz + Takip</span><span class="ns">YOLO-Pose · ByteTrack</span></div>
+        <div class="arrow">→</div>
+        <div class="node"><span class="nt">TrackBuffer</span><span class="ns">zaman pencereleri</span></div>
+        <div class="arrow">→</div>
+        <div class="node hl"><span class="nt">Dedektörler</span><span class="ns">kural tabanlı</span></div>
+      </div>
+      <div class="flow-row">
+        <div class="node"><span class="nt">Panel</span><span class="ns">Streamlit</span></div>
+        <div class="arrow">←</div>
+        <div class="node"><span class="nt">API</span><span class="ns">FastAPI · WS</span></div>
+        <div class="arrow">←</div>
+        <div class="node"><span class="nt">SQLite</span><span class="ns">olaylar · audit</span></div>
+        <div class="arrow">←</div>
+        <div class="node hl"><span class="nt">Alarm Yöneticisi</span><span class="ns">k-of-n · önem</span></div>
+      </div>
+    </div>
+    <p class="note">
+      Olaylar: INTRUSION · FALL · IMMOBILE · FIGHT · CROWD &nbsp;(+ VEHICLE · CLIMB · PANIC · UNATTENDED).
+      Eşikler kişi boyuna normalize — uzak ve yakın kişi için aynı kural. One-Euro yumuşatma titremeyi bastırır.
+    </p>
+  </section>
+
+  <!-- 4 — LIVE DEMO -->
+  <section class="slide">
+    <div class="eyebrow">Canlı demo</div>
+    <h2>Gerçek düşme videosu, uçtan uca</h2>
+    <div class="term">
+      <div class="cmd"><span class="hl">python</span> scripts/fetch_demo_video.py --which fall</div>
+      <div class="out">&nbsp;&nbsp;→ data/samples/fall.mp4 (UR Fall · açık veri seti)</div>
+      <div class="cmd"><span class="hl">python</span> scripts/run_pipeline.py --source data/samples/fall.mp4 --db demo.db --config configs/demo.yaml</div>
+      <div class="out">&nbsp;&nbsp;Yeni olay: <span style="color:var(--uyari)">INTRUSION</span> (giriş önü bölgesi)</div>
+      <div class="out">&nbsp;&nbsp;Yeni olay: <span style="color:var(--uyari)">FALL</span> (track=1)</div>
+      <div class="cmd"><span class="hl">streamlit</span> run dashboard/app.py</div>
+      <div class="out">&nbsp;&nbsp;→ olay listesi · doğrulama · canlı önizleme</div>
+    </div>
+    <p class="note">Panelde durum makinesi: YENİ → İNCELENİYOR → DOĞRULANDI / YANLIŞ_ALARM. Yedek: önceden hazırlanmış <b>dashboard_demo.db</b>.</p>
+  </section>
+
+  <!-- 5 — RESULTS -->
+  <section class="slide">
+    <div class="eyebrow">Değerlendirme — gerçek sonuçlar</div>
+    <h2>Hedefler tutturuldu</h2>
+    <table>
+      <thead>
+        <tr><th>Olay</th><th style="text-align:right">Recall</th><th style="text-align:right">Precision</th><th style="text-align:right">Gecikme</th><th style="text-align:right">Hedef</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="chip c-uyari">FALL</span></td>
+          <td class="num">%100</td><td class="num">%100</td><td class="num">3.55 sn</td>
+          <td class="num pass">✓</td>
+        </tr>
+        <tr>
+          <td><span class="chip c-uyari">INTRUSION</span></td>
+          <td class="num">%100</td><td class="num">%100</td><td class="num">3.83 sn</td>
+          <td class="num pass">✓</td>
+        </tr>
+        <tr>
+          <td>İşlem hızı</td>
+          <td class="num" colspan="3" style="text-align:left;color:var(--muted)">~10 FPS (dizüstü) — hedef ≥10</td>
+          <td class="num pass">✓</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">UR Fall fall-01, RTX 3050. Tek demo klibi; geniş saha değerlendirmesi gelecek iş — ama boru hattının gerçek veride uçtan uca çalıştığını kanıtlar.</p>
+  </section>
+
+  <!-- 6 — WEAPON HONEST -->
+  <section class="slide">
+    <div class="eyebrow">Silah tespiti — dürüst değerlendirme</div>
+    <div class="split">
+      <div>
+        <h2 style="margin-bottom:1.2rem">İyi metrik, geçemeyen etik kapı</h2>
+        <p class="lead" style="font-size:1.05rem">
+          Model katalog test setinde precision <b class="accent">%92</b> / recall <b class="accent">%86</b>.
+          Ama zor negatiflerde (telefon, sopa, oyuncak) tek bir güven eşiği iki hedefi birden sağlayamıyor.
+        </p>
+        <p class="note" style="margin-top:1.4rem">
+          Karar: modül <b class="fail">kapalı</b>. Kötü modeli sahaya sürmedik —
+          yanlış panik, sisteme güveni yıkar.
+        </p>
+      </div>
+      <div class="grid" style="gap:.8rem">
+        <div class="card">
+          <div class="k">conf = 0.50</div>
+          <h3 style="color:var(--ok)">Recall ~%85</h3>
+          <p>…ama zor negatif yanlış alarm <b class="fail">%15</b> (telefonu "handgun" sanıyor)</p>
+        </div>
+        <div class="card">
+          <div class="k">conf = 0.70</div>
+          <h3 style="color:var(--ok)">Yanlış alarm %0</h3>
+          <p>…ama recall <b class="fail">~%63</b>'e çöküyor</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 — MATURITY -->
+  <section class="slide">
+    <div class="eyebrow">Teknik olgunluk</div>
+    <h2>Prototip değil, disiplinli yazılım</h2>
+    <div class="split">
+      <ul class="clean">
+        <li><b>336 birim testi</b> <span>— her dedektör için sentetik pozitif + negatif, ruff temiz.</span></li>
+        <li><b>Gizlilik testle korunur</b> <span>— kurallar koda değil, teste bağlı.</span></li>
+        <li><b>Tamamen yerel</b> <span>— internetsiz çalışır (ağırlıklar hariç).</span></li>
+        <li><b>Config odaklı</b> <span>— koda gömülü sabit yok; tüm eşikler configs/.</span></li>
+      </ul>
+      <div style="display:flex;flex-direction:column;gap:1.4rem;align-items:flex-start">
+        <div><div class="big-num">336</div><div style="color:var(--faint);font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;margin-top:.5rem">Test · tümü geçiyor</div></div>
+        <div><div class="big-num">9</div><div style="color:var(--faint);font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;margin-top:.5rem">Olay tipi</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 — FUTURE / CLOSE -->
+  <section class="slide">
+    <div class="eyebrow">Gelecek işler</div>
+    <h2>Buradan sonrası</h2>
+    <div class="grid g3">
+      <div class="card">
+        <div class="k">Model</div>
+        <h3>Yeniden eğitim</h3>
+        <p>Silah/duman modelini dağıtım-ortamı verisi + zor negatiflerle yeniden eğitmek.</p>
+      </div>
+      <div class="card">
+        <div class="k">Ölçek</div>
+        <h3>Saha & Edge</h3>
+        <p>Geniş saha değerlendirmesi, çoklu kamera, Jetson/ONNX ile Edge AI.</p>
+      </div>
+      <div class="card">
+        <div class="k">Uyum</div>
+        <h3>Pilot</h3>
+        <p>KVKK aydınlatma, veli onamı, okul/MEB izni sonrası saha pilotu.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.2rem;max-width:46ch">
+      Güvenli okul, <b class="accent">gizliliği feda etmeden</b> mümkün.
+    </p>
+  </section>
+
+</div>
+
+<div class="foot">
+  <div class="brand"><b>SAFE SCHOOL</b> AI</div>
+  <div class="count"><span id="cur">01</span> / <span id="total">08</span></div>
+</div>
+
+<script>
+  (function () {
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const progress = document.getElementById("progress");
+    const cur = document.getElementById("cur");
+    const total = document.getElementById("total");
+    let i = 0;
+    total.textContent = String(slides.length).padStart(2, "0");
+
+    function show(n) {
+      i = Math.max(0, Math.min(slides.length - 1, n));
+      slides.forEach((s, k) => s.classList.toggle("active", k === i));
+      progress.style.width = ((i + 1) / slides.length * 100) + "%";
+      cur.textContent = String(i + 1).padStart(2, "0");
+    }
+    function next() { show(i + 1); }
+    function prev() { show(i - 1); }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); next(); }
+      else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); }
+      else if (e.key === "Home") { show(0); }
+      else if (e.key === "End") { show(slides.length - 1); }
+    });
+    document.getElementById("deck").addEventListener("click", (e) => {
+      if (e.clientX < window.innerWidth * 0.25) prev(); else next();
+    });
+    show(0);
+  })();
+</script>
