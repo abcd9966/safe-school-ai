@@ -61,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", default="configs/default.yaml", help="--db modu icin config")
     parser.add_argument(
+        "--overrides",
+        default="configs/overrides.yaml",
+        help="Dashboard'in yazdigi overrides dosyasi (varsa taban config'e birlestirilir)",
+    )
+    parser.add_argument(
         "--snapshot-dir", default="data/events", help="--db modu icin olay goruntuleri klasoru"
     )
     parser.add_argument(
@@ -159,7 +164,7 @@ def _run_debug_overlay(args: argparse.Namespace) -> int:
 
 
 def _run_full_pipeline(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
+    config = load_config(args.config, overrides_path=args.overrides)
     if not config.sources:
         raise SystemExit(f"{args.config} icinde hic kaynak tanimli degil")
 

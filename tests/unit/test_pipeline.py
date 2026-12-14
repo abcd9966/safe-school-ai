@@ -7,6 +7,7 @@ import numpy as np
 
 from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventType, Severity
+from safeschool.analysis.detectors.crowd import CrowdDetector
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.panic import PanicDetector
 from safeschool.analysis.detectors.smoke_fire import SmokeFireDetector
@@ -14,9 +15,9 @@ from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.track_buffer import TrackBuffer
-from safeschool.config import ZoneConfig
+from safeschool.config import ZoneConfig, load_config
 from safeschool.ingest.video_source import Frame
-from safeschool.pipeline import Pipeline
+from safeschool.pipeline import Pipeline, build_detectors
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 from safeschool.vision.object_detector import ObjectDetection
@@ -402,3 +403,19 @@ def test_pipeline_smoke_fire_detector_disabled_by_default(tmp_path: Path) -> Non
 
     new_events = pipeline.run()
     assert new_events == []
+
+
+def test_build_detectors_merges_break_times_into_crowd_and_panic(tmp_path: Path) -> None:
+    """schedule.break_times (overrides'tan) CROWD/PANIC bell_times'ina eklenir,
+    boylece teneffuste esik yukselir (CLAUDE.md: kalabalik/kosusma normaldir)."""
+    overrides = tmp_path / "overrides.yaml"
+    overrides.write_text(
+        "schedule:\n  break_times: ['10:00-10:15']\n", encoding="utf-8"
+    )
+    config = load_config("configs/default.yaml", overrides_path=overrides)
+    detectors = build_detectors(config, camera_id="bahce_1")
+
+    crowd = next(d for d in detectors if isinstance(d, CrowdDetector))
+    panic = next(d for d in detectors if isinstance(d, PanicDetector))
+    assert "10:00-10:15" in crowd._bell_times
+    assert "10:00-10:15" in panic._bell_times

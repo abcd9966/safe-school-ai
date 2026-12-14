@@ -14,15 +14,17 @@ import io
 import os
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
 import streamlit as st
 import yaml
 from PIL import Image, ImageDraw
+from pydantic import ValidationError
 
 from safeschool.alerts.models import EventStatus, EventType, Severity
-from safeschool.config import load_config
+from safeschool.config import ScheduleConfig, ScheduleWindowConfig, load_config
 
 EVENT_TYPES = [t.value for t in EventType]
 SEVERITIES = [s.value for s in Severity]
@@ -364,15 +366,72 @@ def _render_zone_preview(uploaded_file: Any, points: list[tuple[float, float]]) 
     return image
 
 
+def _save_break_times(overrides_path: str, break_times: list[str]) -> tuple[bool, str]:
+    """Teneffus araliklarini overrides dosyasina yazar (schedule.break_times).
+
+    Mevcut overrides varsa korunur; yalnizca schedule.break_times guncellenir.
+    Yazmadan once her araligi dogrulamak icin ScheduleConfig semasi kullanilir."""
+    try:
+        ScheduleConfig(school_hours=ScheduleWindowConfig(weekdays="08:00-17:00"),
+                       break_times=break_times)
+    except ValidationError as exc:
+        return False, f"Gecersiz teneffus araligi:\n{exc}"
+
+    path = Path(overrides_path)
+    existing: dict[str, Any] = {}
+    if path.exists():
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            existing = loaded
+    existing.setdefault("schedule", {})
+    existing["schedule"]["break_times"] = break_times
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump(existing, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    return True, str(path)
+
+
+def _render_break_times_editor(config: Any, overrides_path: str) -> None:
+    st.subheader("Teneffus saatleri")
+    st.caption(
+        "Teneffus araliklarinda kalabalik toplanmasi ve kosusma normaldir; bu "
+        "pencerelerde CROWD ve PANIC dedektorleri esigi yukseltir (yanlis alarmi "
+        "azaltir). Degisiklikler ayri bir overrides dosyasina yazilir; "
+        "configs/default.yaml el degmeden kalir."
+    )
+
+    current = list(config.schedule.break_times)
+    text = st.text_area(
+        "Her satira bir aralik (HH:MM-HH:MM)",
+        value="\n".join(current),
+        placeholder="10:00-10:15\n12:00-12:45",
+        height=120,
+    )
+    if st.button("Teneffus saatlerini kaydet"):
+        new_times = [line.strip() for line in text.splitlines() if line.strip()]
+        ok, msg = _save_break_times(overrides_path, new_times)
+        if ok:
+            st.success(f"Kaydedildi ({len(new_times)} aralik) -> {msg}. "
+                       "Pipeline yeniden baslatildiginda etkinlesir.")
+        else:
+            st.error(msg)
+
+
 def render_settings_page() -> None:
     st.header("Ayarlar")
-    config_path = st.text_input("Config dosyasi", value="configs/default.yaml")
+    cols = st.columns(2)
+    config_path = cols[0].text_input("Config dosyasi", value="configs/default.yaml")
+    overrides_path = cols[1].text_input("Overrides dosyasi", value="configs/overrides.yaml")
 
     try:
-        config = load_config(config_path)
+        config = load_config(config_path, overrides_path=overrides_path)
     except (FileNotFoundError, ValueError) as exc:
         st.error(str(exc))
         return
+
+    _render_break_times_editor(config, overrides_path)
+    st.markdown("---")
 
     st.subheader("Model")
     st.json(config.model.model_dump())

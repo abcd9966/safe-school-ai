@@ -25,6 +25,10 @@ zones:
 schedule:
   school_hours:
     weekdays: "08:00-17:00"
+  # Teneffus araliklari ("HH:MM-HH:MM"). Bu pencerelerde CROWD/PANIC esigi
+  # yukselir (kalabalik/kosusma normaldir). Dashboard Ayarlar sayfasindan
+  # girilince configs/overrides.yaml'a yazilir; burada ornek olarak bos.
+  break_times: []
 
 detectors:
   fall:

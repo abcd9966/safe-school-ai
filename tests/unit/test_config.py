@@ -4,9 +4,10 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
-from safeschool.config import SafeSchoolConfig, load_config
+from safeschool.config import SafeSchoolConfig, deep_merge, load_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -102,6 +103,61 @@ def test_load_config_from_default_yaml() -> None:
 def test_load_config_missing_file_raises() -> None:
     with pytest.raises(FileNotFoundError):
         load_config(REPO_ROOT / "configs" / "does_not_exist.yaml")
+
+
+def test_break_times_default_empty() -> None:
+    config = SafeSchoolConfig.model_validate(VALID_CONFIG)
+    assert config.schedule.break_times == []
+
+
+def test_break_times_valid_intervals() -> None:
+    ok = deepcopy(VALID_CONFIG)
+    ok["schedule"]["break_times"] = ["10:00-10:15", "12:00-12:45"]
+    config = SafeSchoolConfig.model_validate(ok)
+    assert config.schedule.break_times == ["10:00-10:15", "12:00-12:45"]
+
+
+def test_break_times_invalid_format_raises() -> None:
+    bad = deepcopy(VALID_CONFIG)
+    bad["schedule"]["break_times"] = ["10:00 10:15"]
+    with pytest.raises(ValidationError):
+        SafeSchoolConfig.model_validate(bad)
+
+
+def test_break_times_invalid_clock_raises() -> None:
+    bad = deepcopy(VALID_CONFIG)
+    bad["schedule"]["break_times"] = ["25:00-26:00"]
+    with pytest.raises(ValidationError):
+        SafeSchoolConfig.model_validate(bad)
+
+
+def test_deep_merge_nested() -> None:
+    base = {"schedule": {"school_hours": {"weekdays": "08:00-17:00"}, "break_times": []}}
+    override = {"schedule": {"break_times": ["10:00-10:15"]}}
+    merged = deep_merge(base, override)
+    # Listeler uzerine yazilir, ic ice sozlukler korunur
+    assert merged["schedule"]["break_times"] == ["10:00-10:15"]
+    assert merged["schedule"]["school_hours"]["weekdays"] == "08:00-17:00"
+
+
+def test_load_config_applies_overrides(tmp_path: Path) -> None:
+    base = tmp_path / "base.yaml"
+    base.write_text(yaml.safe_dump(VALID_CONFIG), encoding="utf-8")
+    overrides = tmp_path / "overrides.yaml"
+    overrides.write_text(
+        yaml.safe_dump({"schedule": {"break_times": ["10:00-10:15"]}}), encoding="utf-8"
+    )
+    config = load_config(base, overrides_path=overrides)
+    assert config.schedule.break_times == ["10:00-10:15"]
+    # Taban degerler korunur
+    assert config.schedule.school_hours.weekdays == "08:00-17:00"
+
+
+def test_load_config_ignores_missing_overrides(tmp_path: Path) -> None:
+    base = tmp_path / "base.yaml"
+    base.write_text(yaml.safe_dump(VALID_CONFIG), encoding="utf-8")
+    config = load_config(base, overrides_path=tmp_path / "yok.yaml")
+    assert config.schedule.break_times == []
 
 
 def test_weapon_detector_defaults_to_disabled() -> None:

@@ -44,6 +44,25 @@ class ScheduleWindowConfig(BaseModel):
 
 class ScheduleConfig(BaseModel):
     school_hours: ScheduleWindowConfig
+    # Teneffus araliklari ("HH:MM-HH:MM"). Bu pencerelerde kalabalik toplanmasi
+    # ve kosusma normaldir; CROWD/PANIC dedektorleri esigi yukseltir (yanlis
+    # alarmi azaltir). Dashboard Ayarlar sayfasindan girilip overrides'a yazilir.
+    break_times: list[str] = Field(default_factory=list)
+
+    @field_validator("break_times")
+    @classmethod
+    def _validate_break_times(cls, value: list[str]) -> list[str]:
+        for window in value:
+            parts = window.strip().split("-")
+            if len(parts) != 2:
+                raise ValueError(
+                    f"Teneffus araligi 'HH:MM-HH:MM' biciminde olmalidir: {window!r}"
+                )
+            for clock in parts:
+                hh, _, mm = clock.strip().partition(":")
+                if not (hh.isdigit() and mm.isdigit() and 0 <= int(hh) < 24 and 0 <= int(mm) < 60):
+                    raise ValueError(f"Gecersiz saat: {clock!r} (ornek: '10:00-10:15')")
+        return value
 
 
 class FallDetectorConfig(BaseModel):
@@ -241,8 +260,27 @@ class SafeSchoolConfig(BaseModel):
         return detectors
 
 
-def load_config(path: str | Path) -> SafeSchoolConfig:
-    """Config YAML dosyasini okur ve dogrular; hata durumunda acik mesaj verir."""
+def deep_merge(base: dict, override: dict) -> dict:
+    """`override`'i `base` uzerine ozyinelemeli birlestirir (yeni sozluk doner).
+
+    Sozluk degerleri derinlemesine birlesir; diger her sey (liste dahil) uzerine
+    yazilir. Dashboard'dan gelen overrides dosyasini taban config'e uygulamak icin."""
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def load_config(
+    path: str | Path, overrides_path: str | Path | None = None
+) -> SafeSchoolConfig:
+    """Config YAML dosyasini okur ve dogrular; hata durumunda acik mesaj verir.
+
+    `overrides_path` verilir ve dosya varsa, icerigi taban config uzerine
+    derinlemesine birlestirilir (dashboard Ayarlar sayfasinin yazdigi dosya)."""
     config_path = Path(path)
     if not config_path.exists():
         raise FileNotFoundError(f"Config dosyasi bulunamadi: {config_path}")
@@ -252,6 +290,14 @@ def load_config(path: str | Path) -> SafeSchoolConfig:
 
     if not isinstance(raw, dict):
         raise ValueError(f"Config dosyasi bos veya gecersiz: {config_path}")
+
+    if overrides_path is not None:
+        ov_path = Path(overrides_path)
+        if ov_path.exists():
+            with ov_path.open("r", encoding="utf-8") as f:
+                overrides = yaml.safe_load(f)
+            if isinstance(overrides, dict):
+                raw = deep_merge(raw, overrides)
 
     try:
         return SafeSchoolConfig.model_validate(raw)

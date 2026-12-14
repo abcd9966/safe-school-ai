@@ -85,6 +85,11 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
 def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetector]:
     conf_th = config.model.keypoint_conf_threshold
     zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
+    # Merkezi teneffus araliklari (schedule.break_times) + dedektore ozel zil
+    # saatleri birlikte kullanilir: her ikisinde de CROWD/PANIC esigi yukselir.
+    break_times = list(config.schedule.break_times)
+    crowd_bell_times = list(config.detectors.crowd.bell_times) + break_times
+    panic_bell_times = list(config.detectors.panic.bell_times) + break_times
     fight_cfg = config.detectors.fight
     fight_verifier = (
         TorchPoseFightVerifier(
@@ -118,7 +123,7 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             rise_window_s=config.detectors.crowd.rise_window_s,
             keypoint_conf_threshold=conf_th,
             min_neighbors=config.detectors.crowd.min_neighbors,
-            bell_times=config.detectors.crowd.bell_times,
+            bell_times=crowd_bell_times,
             bell_time_people_multiplier=config.detectors.crowd.bell_time_people_multiplier,
         ),
         FightDetector(
@@ -145,7 +150,7 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             min_people=config.detectors.panic.min_people,
             divergence_ratio=config.detectors.panic.divergence_ratio,
             min_reference_speed=config.detectors.panic.min_reference_speed,
-            bell_times=config.detectors.panic.bell_times,
+            bell_times=panic_bell_times,
             bell_time_speed_multiplier=config.detectors.panic.bell_time_speed_multiplier,
             keypoint_conf_threshold=conf_th,
         ),

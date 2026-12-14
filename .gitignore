@@ -23,3 +23,6 @@ results*/
 
 # Yerel arac ayarlari
 .claude/
+
+# Dashboard'in yazdigi siteye-ozel runtime config
+configs/overrides.yaml
