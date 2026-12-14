@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -255,6 +255,8 @@ class Pipeline:
         vehicle_detector: VehicleDetector | None = None,
         unattended_detector: UnattendedDetector | None = None,
         smoke_fire_detector: SmokeFireDetector | None = None,
+        frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
+        | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -269,6 +271,7 @@ class Pipeline:
         self._vehicle_detector = vehicle_detector
         self._unattended_detector = unattended_detector
         self._smoke_fire_detector = smoke_fire_detector
+        self._frame_observer = frame_observer
 
         self._first_frame_timestamp: float | None = None
         self._last_frame_timestamp: float | None = None
@@ -297,6 +300,8 @@ class Pipeline:
         source: SourceConfig,
         db_path: str,
         snapshot_dir: str,
+        frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
+        | None = None,
     ) -> Pipeline:
         return cls(
             video_source=VideoSource(source.uri, max_fps=source.max_fps),
@@ -326,6 +331,7 @@ class Pipeline:
             vehicle_detector=build_vehicle_detector(config, source.id),
             unattended_detector=build_unattended_detector(config, source.id),
             smoke_fire_detector=build_smoke_fire_detector(config),
+            frame_observer=frame_observer,
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -403,6 +409,11 @@ class Pipeline:
                 event.severity.value,
                 event.track_ids,
             )
+
+        # Canli onizleme hook'u (snapshot'tan SONRA cagrilir; observer kareyi
+        # kopyalayarak isaretler, ham frame.image degismez -- CLAUDE.md Bolum 3).
+        if self._frame_observer is not None:
+            self._frame_observer(frame, observations, new_events)
         return new_events
 
     def _save_snapshot(self, image: np.ndarray, event: Event) -> str:

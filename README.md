@@ -68,6 +68,28 @@ Doğrulanmış sonuç (UR Fall fall-01, RTX 3050): **FALL** Precision %100, Reca
 tespit gecikmesi **3.64 sn** (CLAUDE.md Bölüm 9 hedefi ≤5 sn ✓). Değerlendirme
 raporu `outputs/eval_fall.md`'ye yazılır.
 
+### Canlı kamera entegrasyonu (RTSP) + canlı panel
+
+Okul kamera sistemine bağlanmak için kaynağı kameranın RTSP adresine yöneltin ve
+işaretli kareleri canlı yayınlamak için `--stream-port` ekleyin:
+
+```bash
+python scripts/run_pipeline.py \
+    --source "rtsp://kullanici:parola@kamera-ip:554/stream" \
+    --db events.db --stream-port 8090
+```
+
+Pipeline, işlenen her kareyi (iskelet, kutu, olay bandı ile) `http://<host>:8090/stream`
+adresinde MJPEG olarak yayınlar. Panelde **Canlı** sayfasına bu adresi girin —
+görüntü canlı akar, olaylar aynı anda listede ve Olaylar sayfasında belirir.
+
+- Birden çok kamera: her biri için ayrı `run_pipeline` süreci + ayrı `--stream-port`.
+- Teneffüs saatleri: panelde **Ayarlar → Teneffüs saatleri** bölümünden girilir;
+  `configs/overrides.yaml`'a yazılır ve pipeline yeniden başlatılınca etkinleşir
+  (bu pencerelerde CROWD/PANIC eşiği yükselir).
+- Yayın akışı ham değil işaretlidir; kaydedilen olay görüntüleri (snapshot) ayrı ve
+  ham tutulur (CLAUDE.md Bölüm 3).
+
 ### API ve panel
 
 ```bash

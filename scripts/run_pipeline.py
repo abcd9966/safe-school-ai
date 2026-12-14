@@ -66,6 +66,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Dashboard'in yazdigi overrides dosyasi (varsa taban config'e birlestirilir)",
     )
     parser.add_argument(
+        "--stream-port",
+        type=int,
+        default=None,
+        help="Verilirse isaretli kareleri bu portta MJPEG olarak yayinlar (dashboard Canli)",
+    )
+    parser.add_argument(
         "--snapshot-dir", default="data/events", help="--db modu icin olay goruntuleri klasoru"
     )
     parser.add_argument(
@@ -163,6 +169,35 @@ def _run_debug_overlay(args: argparse.Namespace) -> int:
     return 0
 
 
+_SEVERITY_BGR = {"BILGI": (255, 160, 60), "UYARI": (0, 180, 255), "KRITIK": (0, 0, 255)}
+
+
+def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
+    """MJPEG yayini icin per-kare observer kurar ve sunucuyu baslatir.
+
+    Kareyi KOPYALAYIP isaretler (ham frame.image degismez); iskelet/bbox cizer
+    ve o karede yeni olay varsa belirgin bir uyari bandi ekler."""
+    from safeschool.api.mjpeg_stream import FrameBroadcaster, start_mjpeg_server
+
+    broadcaster = FrameBroadcaster()
+    start_mjpeg_server(broadcaster, port=port)
+
+    def observer(frame, observations, new_events) -> None:  # noqa: ANN001
+        canvas = frame.image.copy()
+        _draw_overlay(canvas, observations, fps=0.0)
+        for i, event in enumerate(new_events):
+            color = _SEVERITY_BGR.get(event.severity.value, (0, 0, 255))
+            text = f"OLAY: {event.event_type.value} ({event.severity.value})"
+            y = 60 + i * 34
+            cv2.rectangle(canvas, (8, y - 24), (8 + 14 * len(text), y + 8), (0, 0, 0), -1)
+            cv2.putText(canvas, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
+        ok, buffer = cv2.imencode(".jpg", canvas)
+        if ok:
+            broadcaster.update(buffer.tobytes())
+
+    return observer
+
+
 def _run_full_pipeline(args: argparse.Namespace) -> int:
     config = load_config(args.config, overrides_path=args.overrides)
     if not config.sources:
@@ -177,8 +212,14 @@ def _run_full_pipeline(args: argparse.Namespace) -> int:
         max_fps=args.max_fps,
     )
 
+    frame_observer = _build_stream_observer(args.stream_port) if args.stream_port else None
+
     pipeline = Pipeline.from_config(
-        config=config, source=source, db_path=args.db, snapshot_dir=args.snapshot_dir
+        config=config,
+        source=source,
+        db_path=args.db,
+        snapshot_dir=args.snapshot_dir,
+        frame_observer=frame_observer,
     )
 
     try:

@@ -143,13 +143,36 @@ def _render_emergency_checklist(event: dict) -> None:
 
 def render_live_page() -> None:
     st.header("Canli")
-    st.caption(
-        "Bu sayfa gercek zamanli kamera goruntusu yerine, veritabanina "
-        "kaydedilmis en guncel olaylari gosterir (panel -> API -> SQLite). "
-        "Kamera onizlemesi icin `scripts/run_pipeline.py --show` kullanin."
-    )
 
-    auto_refresh = st.checkbox("Otomatik yenile (3 sn)", value=False)
+    stream_url = st.text_input(
+        "Canli kamera akisi (MJPEG)",
+        value=st.session_state.get(
+            "stream_url", os.environ.get("SAFESCHOOL_STREAM_URL", "")
+        ),
+        placeholder="http://localhost:8090/stream",
+        help="run_pipeline.py --stream-port 8090 ile baslatilan isaretli akisin adresi",
+    )
+    st.session_state["stream_url"] = stream_url
+    if stream_url:
+        st.markdown(
+            f"<img src='{stream_url}' style='width:100%;max-width:960px;"
+            "border:1px solid #333;border-radius:8px'>",
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "Canli isaretli akis (iskelet, kutu, olay bandi). Akis pipeline "
+            "surecinden gelir; olaylar ayrica asagida ve Olaylar sayfasinda listelenir."
+        )
+    else:
+        st.info(
+            "Canli kamera akisi icin pipeline'i yayin moduyla baslatin:\n\n"
+            "`python scripts/run_pipeline.py --source <rtsp://...> --db events.db "
+            "--stream-port 8090`\n\nsonra yukariya `http://localhost:8090/stream` girin."
+        )
+
+    st.markdown("---")
+    st.subheader("Son olaylar")
+    auto_refresh = st.checkbox("Olay listesini otomatik yenile (3 sn)", value=False)
     st.button("Yenile")
 
     events = api_list_events()
@@ -160,14 +183,9 @@ def render_live_page() -> None:
         return
 
     latest = events[0]
-    st.subheader(f"Son olay: #{latest['id']} - {latest['event_type']} ({latest['severity']})")
-    snapshot = api_get_snapshot_bytes(latest["id"])
-    if snapshot:
-        st.image(snapshot, caption="Olay anindaki goruntu")
-    else:
-        st.caption("Bu olay icin kayitli goruntu yok.")
-
-    st.subheader("Son olaylar")
+    st.caption(
+        f"En son: #{latest['id']} - {latest['event_type']} ({latest['severity']})"
+    )
     st.dataframe(_events_to_table(events[:20]), hide_index=True)
 
     if auto_refresh:
