@@ -113,14 +113,35 @@ aşağıdaki sayılar 13 benzersiz görsel üzerinedir (78 el kırpıntısı).
   (CLAUDE.md 2.1) doğruluyor.
 - Bu küçük sette **conf=0.70** FP'yi sıfırlıyor.
 
-**Ama kapı HENÜZ geçilmedi** — iki nedenle:
-1. 13 benzersiz görüntü, "≤1/kamera-gün" iddiası için istatistiksel olarak yetersiz.
-   Daha büyük/çeşitli (özellikle yakın giriş kamerası açısında) bir set gerekir.
-2. `conf=0.70`'te recall ölçülmedi; büyük olasılıkla ≥%85 hedefinin altına düşer
-   (val recall %86 eğitim varsayılan eşiğindeydi). 0.70'te pozitif sette recall
-   doğrulanmadan modül açılamaz.
+### Recall–güven dengesi (val seti, eğitimdeki `BoxR_curve.png`)
 
-Dolayısıyla `detectors.weapon.model_weights` **`null`** (kapalı) kalır.
+Recall, eğitim sırasında val seti (`weapon_dataset_full_v2`) üzerinde her güven
+eşiği için hesaplandı. Zor negatif FP oranıyla birlikte:
+
+| conf | Recall (val, tüm sınıflar) | Zor negatif FP | Her iki hedef? |
+|---:|---:|---:|:--:|
+| 0.50 | ~%85 (≥%85 ✓) | %15.4 (✗) | hayır |
+| 0.60 | ~%80 | %7.7 | hayır |
+| 0.70 | ~%63 (✗) | %0 (✓) | hayır |
+| 0.80 | ~%35 | %0 | hayır |
+
+**Kesin sonuç: tek bir güven eşiği iki hedefi birden sağlayamıyor.**
+- Recall ≥%85 için conf ≤~0.50 gerekir → zor negatif FP %15.4 (çok yüksek).
+- Zor negatif FP ≈0 için conf ≥~0.70 gerekir → recall ~%63'e çöker.
+- Ortak nokta yok. Üstelik bu recall temiz katalog val setinde; gerçek bahçe
+  ortamında daha düşük olur.
+
+**Kök neden** (`val_batch*_pred.jpg`): val/eğitim seti çoğunlukla temiz stüdyo/
+katalog fotoğrafı (beyaz zeminde tüfek, ürün fotoğrafı). Dağıtım ortamını
+(kalabalık/uzak CCTV) temsil etmiyor. Bu yüzden katalogda yüksek recall gerçek
+sahneye taşınmıyor.
+
+**Sonuç:** Kapı "ölçülmedi" değil, **doğrulanmış şekilde geçilemiyor**.
+`detectors.weapon.model_weights` **`null`** (kapalı) kalır. Modülün açılabilmesi
+için model yeniden eğitilmeli:
+- Eğitim setine dağıtım-ortamı görselleri (uzak/kalabalık, giriş kamerası açısı).
+- Eğitim setine zor negatifler (telefon/sopa/şemsiye/oyuncak) negatif örnek olarak.
+- Sonra bu tablo yeniden üretilip recall≥%85 ∧ FP≈0 ortak eşiği aranmalı.
 
 > Görüntü toplama kuralı (CLAUDE.md 2.1): kapalı alanda, yetişkin gözetiminde,
 > açıkça oyuncak/replika nesnelerle. Kamu alanında çekim yapılmaz.

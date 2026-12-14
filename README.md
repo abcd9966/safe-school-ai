@@ -52,6 +52,22 @@ python scripts/run_pipeline.py --source <video_veya_kamera> --db events.db
 Olaylar `events.db`'ye, ham (bulanıklaştırılmamış — bkz. Gizlilik bölümü) kare
 görüntüleri `data/events/` altına kaydedilir.
 
+### Demo (sunum) — gerçek düşme videosuyla uçtan uca
+
+`data/` git'e girmediği için demo videosunu açık veri setinden indirin
+(UR Fall Detection Dataset — kapalı alanda onamlı aktör):
+
+```bash
+python scripts/fetch_demo_video.py --which fall      # -> data/samples/fall.mp4
+python scripts/run_pipeline.py --source data/samples/fall.mp4 --db demo.db
+python scripts/evaluate.py --labels data/labels/fall.csv --output outputs/eval_fall.md
+streamlit run dashboard/app.py                        # olaylari panelde incele
+```
+
+Doğrulanmış sonuç (UR Fall fall-01, RTX 3050): **FALL** Precision %100, Recall %100,
+tespit gecikmesi **3.64 sn** (CLAUDE.md Bölüm 9 hedefi ≤5 sn ✓). Değerlendirme
+raporu `outputs/eval_fall.md`'ye yazılır.
+
 ### API ve panel
 
 ```bash

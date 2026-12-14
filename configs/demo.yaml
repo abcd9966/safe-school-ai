@@ -1,0 +1,127 @@
+# SAFE SCHOOL AI - varsayilan config (CLAUDE.md Bolum 8)
+# Sayisal esikler, bolgeler ve sure degerleri burada tutulur; koda gomulmez.
+
+sources:
+  - id: bahce_1
+    uri: 0 # webcam index, dosya yolu veya rtsp://...
+    max_fps: 15
+
+model:
+  pose_weights: yolo11n-pose.pt
+  conf: 0.4
+  device: auto # auto | cpu | cuda
+  keypoint_conf_threshold: 0.3
+  # One-Euro keypoint yumusatma: durgun gurultuyu bastirir, hizli harekette gecikmeyi azaltir.
+  smooth_keypoints: true
+  smooth_min_cutoff: 1.0
+  smooth_beta: 1.5
+
+zones:
+  # Demo (data/samples/fall.mp4): kisinin ilk ~3 sn durdugu kapi onu bolgesi.
+  # INTRUSION bu bolgede min_dwell_s suresince kalisla tetiklenir.
+  - name: giris_onu
+    camera_id: bahce_1
+    polygon: [[0.55, 0.55], [0.78, 0.55], [0.78, 0.82], [0.55, 0.82]] # normalize
+    active_hours: "always"
+
+schedule:
+  school_hours:
+    weekdays: "08:00-17:00"
+
+detectors:
+  fall:
+    torso_angle_deg: 60
+    aspect_ratio: 1.0
+    hip_drop_speed: 1.2
+    immobile_seconds: 10
+    fall_window_s: 1.5
+    height_collapse_ratio: 0.5
+    immobile_max_displacement: 0.15
+  fight:
+    proximity: 0.8
+    wrist_speed: 2.5
+    min_duration_s: 1.5
+    window_s: 3.0
+    critical_duration_s: 5.0
+    direction_cos_threshold: 0.3
+    overlap_iou_threshold: 0.1
+    # Yalnizca keypoint dizisi uzerinde calisan ikincil kavga dogrulayicisi
+    # (egitilmis RWF-2000 iskelet modeli saglanana kadar null ile kapalidir).
+    verifier_weights: null
+    verifier_threshold: 0.5
+  crowd:
+    min_people: 8
+    radius: 1.5
+    rise_window_s: 10
+    min_neighbors: 3
+    bell_times: []
+    bell_time_people_multiplier: 1.5
+  intrusion:
+    min_dwell_s: 2.0
+    max_gap_s: 0.3
+  climb:
+    # CLAUDE.md Bolum 12.1, sira 2. Cit hatti `zones` altinda ince bir
+    # poligon olarak tanimlanir. Topu almak icin kisaca cite uzanmayi
+    # (sure/yukseklik esiginin altinda kalir) elemek icin ikisi birlikte.
+    min_duration_s: 1.0
+    min_rise_ratio: 0.5
+  panic:
+    # CLAUDE.md Bolum 12.1, sira 3: ortalama hizda ani artis (son 1s'nin
+    # ondeki 1s'ye orani >= 3x) VE kisilerin >= %60'inin ortak merkezden
+    # disa dogru hareket etmesi birlikte gerekir. Zil saatlerinde esik
+    # 2x yukseltilir (teneffus kosusmasi panikle karismamali).
+    reference_window_s: 1.0
+    speed_increase_ratio: 3.0
+    min_people: 4
+    divergence_ratio: 0.6
+    min_reference_speed: 0.05
+    bell_times: []
+    bell_time_speed_multiplier: 2.0
+  unattended:
+    # CLAUDE.md Bolum 12.1, sira 4: cok yuksek yanlis alarm riski (teneffuste
+    # yerde duran cantalar) nedeniyle yalnizca `zones` altinda tanimli
+    # bolgelerde VE okul saati DISINDA calisir.
+    model_weights: yolo11n.pt
+    conf: 0.4
+    labels: [backpack, handbag, suitcase]
+    stationary_minutes: 5.0
+    match_distance_ratio: 0.05
+    no_person_radius: 0.15
+    max_missed_s: 2.0
+  weapon:
+    # CLAUDE.md Bolum 2.1: model_weights=null veya enabled_cameras=[]
+    # oldugu surece modul devre disidir. Henuz egitilmis, hedefleri
+    # (recall>=85%, precision>=90%, yanlis alarm<=1/kamera-gun) tutturan
+    # bir model yok; bu yuzden varsayilan olarak kapali kalir.
+    model_weights: null
+    conf: 0.5
+    crop_size_ratio: 0.5
+    enabled_cameras: []
+  smoke_fire:
+    # CLAUDE.md Bolum 12.1, sira 5: hazir YOLO bunu bilmiyor, D-Fire gibi
+    # acik bir veri setiyle (lisansi kontrol edilerek) egitilmis ozel bir
+    # model gerekir. model_weights=null oldugu surece devre disidir.
+    model_weights: null
+    conf: 0.5
+  vehicle:
+    # CLAUDE.md Bolum 12.1, sira 1: hazir COCO siniflari (car, truck,
+    # motorcycle, bus) kullanir, ozel egitim gerekmez -- bu yuzden
+    # (WEAPON'in aksine) varsayilan olarak acik. Yalnizca `zones` altinda
+    # tanimli bolgesi olan kameralarda calisir.
+    model_weights: yolo11n.pt
+    conf: 0.4
+
+alerts:
+  confirm_k: 3
+  confirm_n: 5
+  cooldown_s: 30
+  timeout_min: 15
+
+privacy:
+  blur_strength: 35
+  save_clips: false
+
+retention:
+  # null = kalici sakla, otomatik silme yok (CLAUDE.md Bolum 3, madde 4).
+  # Bir tam sayi verilirse o kadar gun sonra otomatik silme devreye girer.
+  days: null
