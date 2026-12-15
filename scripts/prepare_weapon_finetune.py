@@ -91,14 +91,19 @@ def main() -> None:
     catalog_flat = staging / "catalog"
     hardneg_flat = staging / "hardneg"
 
-    n_cat = _flatten_catalog_sample(
-        Path(args.catalog), args.catalog_sample, catalog_flat, args.seed
-    )
+    # catalog-sample 0: katalog atlanir (delta paketi -- katalog Kaggle'da zaten var)
+    source_dirs = [Path(args.cctv)]
+    n_cat = 0
+    if args.catalog_sample > 0:
+        n_cat = _flatten_catalog_sample(
+            Path(args.catalog), args.catalog_sample, catalog_flat, args.seed
+        )
+        source_dirs.insert(0, catalog_flat)
     n_hn = _gather_images_recursive([Path(p) for p in args.hard_neg], hardneg_flat)
     print(f"Katalog pozitif ornegi: {n_cat} | toplanan zor negatif: {n_hn}")
 
     data_yaml = build_dataset(
-        source_dirs=[catalog_flat, Path(args.cctv)],
+        source_dirs=source_dirs,
         hard_negative_dirs=[hardneg_flat],
         output_dir=output,
         val_ratio=args.val_ratio,
