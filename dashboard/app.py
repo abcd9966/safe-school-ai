@@ -37,6 +37,129 @@ EMERGENCY_CHECKLIST = (
     "Olay bolgesine yetkili personel yonlendirin.",
 )
 
+# --------------------------------------------------------------------------
+# Tasarim sistemi (sunum destesiyle ayni palet: koyu arduvaz + teal aksan)
+# --------------------------------------------------------------------------
+
+# Onem seviyesi -> (renk, Turkce etiket). CLAUDE.md: BILGI < UYARI < KRITIK.
+_SEV_COLOR = {"BILGI": "#5aa2ff", "UYARI": "#f3ab3d", "KRITIK": "#ff6258"}
+_STATUS_COLOR = {
+    "YENI": "#5aa2ff",
+    "INCELENIYOR": "#f3ab3d",
+    "DOGRULANDI": "#ff6258",
+    "YANLIS_ALARM": "#64798a",
+    "ZAMAN_ASIMI": "#64798a",
+}
+
+_CSS = """
+<style>
+:root {
+  --ink:#0e1620; --panel:#16212e; --panel2:#1b2836; --line:#26333f;
+  --text:#e8eef3; --muted:#93a6b4; --faint:#64798a; --accent:#37cabf;
+}
+/* Streamlit varsayilan kromunu sadelestir */
+#MainMenu, footer, [data-testid="stToolbar"] {visibility:hidden;}
+[data-testid="stHeader"] {background:transparent;}
+.block-container {padding-top:1.6rem; max-width:1300px;}
+html, body, [class*="css"] {
+  font-family:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+}
+[data-testid="stSidebar"] {background:#111b25; border-right:1px solid var(--line);}
+
+/* Ust marka seridi */
+.topbar {display:flex; align-items:center; gap:.7rem; margin-bottom:1.1rem;}
+.topbar .logo {font-weight:800; font-size:1.35rem; letter-spacing:-.02em;}
+.topbar .logo b {color:var(--accent);}
+.topbar .sub {color:var(--faint); font-size:.78rem; letter-spacing:.04em;
+  border-left:1px solid var(--line); padding-left:.7rem;}
+
+/* KPI kutulari */
+.kpis {display:grid; grid-template-columns:repeat(4,1fr); gap:.8rem; margin-bottom:1.3rem;}
+.kpi {background:linear-gradient(180deg,var(--panel2),var(--panel));
+  border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem;
+  position:relative; overflow:hidden;}
+.kpi::before {content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
+  background:var(--accent);}
+.kpi.k-crit::before {background:#ff6258;} .kpi.k-warn::before {background:#f3ab3d;}
+.kpi.k-info::before {background:#5aa2ff;}
+.kpi .val {font-size:2rem; font-weight:800; line-height:1; font-variant-numeric:tabular-nums;}
+.kpi .lbl {color:var(--muted); font-size:.74rem; letter-spacing:.12em;
+  text-transform:uppercase; margin-top:.5rem;}
+
+/* Chip'ler */
+.chip {display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem;
+  font-weight:700; letter-spacing:.06em; padding:.2rem .6rem; border-radius:999px;
+  border:1px solid currentColor;}
+.chip::before {content:""; width:6px; height:6px; border-radius:50%; background:currentColor;}
+
+/* Olay karti basligi */
+.evt {background:var(--panel); border:1px solid var(--line);
+  border-left:4px solid var(--accent); border-radius:10px;
+  padding:.8rem 1rem; margin-bottom:.2rem;}
+.evt .head {display:flex; align-items:center; gap:.7rem; flex-wrap:wrap;}
+.evt .eid {font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--faint); font-size:.85rem;}
+.evt .etype {font-weight:800; font-size:1.05rem; letter-spacing:-.01em;}
+.evt .etime {margin-left:auto; color:var(--faint); font-size:.78rem;
+  font-variant-numeric:tabular-nums;}
+.evt .meta {color:var(--muted); font-size:.85rem; margin-top:.45rem;}
+.evt.crit {border-left-color:#ff6258;
+  background:linear-gradient(90deg,rgba(255,98,88,.08),var(--panel) 40%);}
+.evt.warn {border-left-color:#f3ab3d;}
+.evt.info {border-left-color:#5aa2ff;}
+
+/* Canli akis cercevesi */
+.livewrap {border:1px solid var(--line); border-radius:12px; overflow:hidden;
+  background:#0a1118; box-shadow:0 8px 30px rgba(0,0,0,.35);}
+.livewrap img {display:block; width:100%;}
+.live-off {border:1px dashed var(--line); border-radius:12px; padding:2.5rem;
+  text-align:center; color:var(--muted); background:var(--panel);}
+
+/* Butonlar */
+.stButton > button {border-radius:8px; border:1px solid var(--line); font-weight:600;}
+h1,h2,h3 {letter-spacing:-.01em;}
+</style>
+"""
+
+
+def _inject_css() -> None:
+    st.markdown(_CSS, unsafe_allow_html=True)
+
+
+def _chip(text: str, color: str) -> str:
+    return f'<span class="chip" style="color:{color}">{text}</span>'
+
+
+def _sev_class(severity: str) -> str:
+    return {"KRITIK": "crit", "UYARI": "warn", "BILGI": "info"}.get(severity, "info")
+
+
+def _render_topbar(subtitle: str) -> None:
+    st.markdown(
+        f'<div class="topbar"><span class="logo">SAFE SCHOOL <b>AI</b></span>'
+        f'<span class="sub">{subtitle}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _render_kpis(events: list[dict]) -> None:
+    """Aktif (henuz kesinlesmemis) olaylari onem seviyesine gore ozetler."""
+    active = [e for e in events if e["status"] in ("YENI", "INCELENIYOR")]
+    crit = sum(1 for e in active if e["severity"] == "KRITIK")
+    warn = sum(1 for e in active if e["severity"] == "UYARI")
+    new = sum(1 for e in events if e["status"] == "YENI")
+    tiles = [
+        ("k-crit", crit, "Kritik — aktif"),
+        ("k-warn", warn, "Uyari — aktif"),
+        ("k-info", new, "Yeni — bekliyor"),
+        ("", len(events), "Toplam olay"),
+    ]
+    cells = "".join(
+        f'<div class="kpi {cls}"><div class="val">{val}</div>'
+        f'<div class="lbl">{lbl}</div></div>'
+        for cls, val, lbl in tiles
+    )
+    st.markdown(f'<div class="kpis">{cells}</div>', unsafe_allow_html=True)
+
 
 # --------------------------------------------------------------------------
 # API istemcisi
@@ -142,51 +265,57 @@ def _render_emergency_checklist(event: dict) -> None:
 
 
 def render_live_page() -> None:
-    st.header("Canli")
-
-    stream_url = st.text_input(
-        "Canli kamera akisi (MJPEG)",
-        value=st.session_state.get(
-            "stream_url", os.environ.get("SAFESCHOOL_STREAM_URL", "")
-        ),
-        placeholder="http://localhost:8090/stream",
-        help="run_pipeline.py --stream-port 8090 ile baslatilan isaretli akisin adresi",
-    )
-    st.session_state["stream_url"] = stream_url
-    if stream_url:
-        st.markdown(
-            f"<img src='{stream_url}' style='width:100%;max-width:960px;"
-            "border:1px solid #333;border-radius:8px'>",
-            unsafe_allow_html=True,
-        )
-        st.caption(
-            "Canli isaretli akis (iskelet, kutu, olay bandi). Akis pipeline "
-            "surecinden gelir; olaylar ayrica asagida ve Olaylar sayfasinda listelenir."
-        )
-    else:
-        st.info(
-            "Canli kamera akisi icin pipeline'i yayin moduyla baslatin:\n\n"
-            "`python scripts/run_pipeline.py --source <rtsp://...> --db events.db "
-            "--stream-port 8090`\n\nsonra yukariya `http://localhost:8090/stream` girin."
-        )
-
-    st.markdown("---")
-    st.subheader("Son olaylar")
-    auto_refresh = st.checkbox("Olay listesini otomatik yenile (3 sn)", value=False)
-    st.button("Yenile")
-
+    _render_topbar("Canli izleme — karar destek")
     events = api_list_events()
-    if events is None:
-        return
-    if not events:
-        st.info("Henuz kayitli olay yok.")
-        return
+    if events is not None:
+        _render_kpis(events)
 
-    latest = events[0]
-    st.caption(
-        f"En son: #{latest['id']} - {latest['event_type']} ({latest['severity']})"
-    )
-    st.dataframe(_events_to_table(events[:20]), hide_index=True)
+    left, right = st.columns([2, 1], gap="large")
+
+    with left:
+        st.markdown("##### Canli kamera akisi")
+        stream_url = st.text_input(
+            "MJPEG akis adresi",
+            value=st.session_state.get(
+                "stream_url", os.environ.get("SAFESCHOOL_STREAM_URL", "")
+            ),
+            placeholder="http://localhost:8090/stream",
+            label_visibility="collapsed",
+            help="run_pipeline.py --stream-port 8090 ile baslatilan isaretli akis",
+        )
+        st.session_state["stream_url"] = stream_url
+        if stream_url:
+            st.markdown(
+                f'<div class="livewrap"><img src="{stream_url}"></div>',
+                unsafe_allow_html=True,
+            )
+            st.caption("Isaretli canli akis: iskelet, kutu ve olay bandi (pipeline surecinden).")
+        else:
+            st.markdown(
+                '<div class="live-off">Canli akis baglı degil.<br>'
+                "Pipeline'i yayin moduyla baslatin:<br>"
+                "<code>run_pipeline.py --source rtsp://... --db events.db --stream-port 8090</code>"
+                "<br>sonra adresi yukariya girin.</div>",
+                unsafe_allow_html=True,
+            )
+
+    with right:
+        st.markdown("##### Son olaylar")
+        auto_refresh = st.checkbox("3 sn'de bir yenile", value=False)
+        if events:
+            for event in events[:8]:
+                sev = event["severity"]
+                st.markdown(
+                    f'<div class="evt {_sev_class(sev)}"><div class="head">'
+                    f'<span class="eid">#{event["id"]}</span>'
+                    f'<span class="etype">{event["event_type"]}</span>'
+                    f'{_chip(sev, _SEV_COLOR.get(sev, "#5aa2ff"))}'
+                    f'<span class="etime">{_format_timestamp(event["created_at"])[11:]}</span>'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
+        elif events is not None:
+            st.info("Henuz kayitli olay yok.")
 
     if auto_refresh:
         time.sleep(3)
@@ -210,36 +339,50 @@ def _apply_status_change(event: dict, new_status: str) -> None:
     st.rerun()
 
 
-def _render_event_card(event: dict) -> None:
-    title = f"#{event['id']} - {event['event_type']} - {event['severity']} - {event['status']}"
-    with st.expander(title):
-        st.write(f"Kamera: {event['camera_id']}")
-        st.write(f"Bolge: {event.get('zone_name') or '-'}")
-        st.write(f"Skor: {event['score']:.2f}")
-        st.write(f"Olusturulma: {_format_timestamp(event['created_at'])}")
-        st.write(f"Track ID'ler: {event['track_ids']}")
+def _event_header_html(event: dict) -> str:
+    sev = event["severity"]
+    status = event["status"]
+    zone = event.get("zone_name") or "-"
+    return (
+        f'<div class="evt {_sev_class(sev)}"><div class="head">'
+        f'<span class="eid">#{event["id"]}</span>'
+        f'<span class="etype">{event["event_type"]}</span>'
+        f'{_chip(sev, _SEV_COLOR.get(sev, "#5aa2ff"))}'
+        f'{_chip(status, _STATUS_COLOR.get(status, "#64798a"))}'
+        f'<span class="etime">{_format_timestamp(event["created_at"])}</span>'
+        f'</div><div class="meta">Kamera: {event["camera_id"]} &nbsp;·&nbsp; '
+        f'Bolge: {zone} &nbsp;·&nbsp; Skor: {event["score"]:.2f} &nbsp;·&nbsp; '
+        f'Track: {event["track_ids"]}</div></div>'
+    )
 
+
+def _render_status_actions(event: dict, key_prefix: str) -> None:
+    current_status = event["status"]
+    cols = st.columns([1, 1, 4])
+    if current_status == EventStatus.NEW.value:
+        if cols[0].button("Inceleniyor", key=f"{key_prefix}_review_{event['id']}"):
+            _apply_status_change(event, EventStatus.UNDER_REVIEW.value)
+    elif current_status == EventStatus.UNDER_REVIEW.value:
+        if cols[0].button("Dogrulandi", key=f"{key_prefix}_confirm_{event['id']}", type="primary"):
+            _apply_status_change(event, EventStatus.CONFIRMED.value)
+        if cols[1].button("Yanlis Alarm", key=f"{key_prefix}_false_{event['id']}"):
+            _apply_status_change(event, EventStatus.FALSE_ALARM.value)
+    else:
+        st.caption("Durum kesinlesti — baska islem yok.")
+
+    if st.session_state.get("just_confirmed_critical") == event["id"]:
+        _render_emergency_checklist(event)
+
+
+def _render_event_card(event: dict) -> None:
+    st.markdown(_event_header_html(event), unsafe_allow_html=True)
+    with st.expander("Detay ve islemler"):
         snapshot = api_get_snapshot_bytes(event["id"])
         if snapshot:
-            st.image(snapshot, caption="Olay goruntusu", width=300)
+            st.image(snapshot, caption="Olay goruntusu", width=320)
         else:
             st.caption("Bu olay icin kayitli goruntu yok.")
-
-        current_status = event["status"]
-        cols = st.columns(3)
-        if current_status == EventStatus.NEW.value:
-            if cols[0].button("Inceleniyor", key=f"review_{event['id']}"):
-                _apply_status_change(event, EventStatus.UNDER_REVIEW.value)
-        elif current_status == EventStatus.UNDER_REVIEW.value:
-            if cols[0].button("Dogrulandi", key=f"confirm_{event['id']}"):
-                _apply_status_change(event, EventStatus.CONFIRMED.value)
-            if cols[1].button("Yanlis Alarm", key=f"false_{event['id']}"):
-                _apply_status_change(event, EventStatus.FALSE_ALARM.value)
-        else:
-            st.caption("Bu olay icin baska bir islem yok (durum kesinlesti).")
-
-        if st.session_state.get("just_confirmed_critical") == event["id"]:
-            _render_emergency_checklist(event)
+        _render_status_actions(event, "evt")
 
 
 def _crop_from_snapshot(snapshot_bytes: bytes, details: dict) -> Image.Image | None:
@@ -256,15 +399,24 @@ def _render_weapon_card(event: dict) -> None:
     gosterilir -- el bolgesi kirpintisi, tam kare ve guven skoru."""
     details = event.get("details") or {}
     label = details.get("label", "bilinmiyor")
+    status = event["status"]
 
-    st.error(
-        f"SILAH UYARISI #{event['id']} -- tur: {label} -- guven: {event['score']:.2f} "
-        f"-- kamera: {event['camera_id']} -- durum: {event['status']}"
+    st.markdown(
+        f'<div class="evt crit"><div class="head">'
+        f'<span class="eid">#{event["id"]}</span>'
+        f'<span class="etype">⚠ SILAH UYARISI — {label}</span>'
+        f'{_chip("KRITIK", _SEV_COLOR["KRITIK"])}'
+        f'{_chip(status, _STATUS_COLOR.get(status, "#64798a"))}'
+        f'<span class="etime">{_format_timestamp(event["created_at"])}</span>'
+        f'</div><div class="meta">Kamera: {event["camera_id"]} &nbsp;·&nbsp; '
+        f'Guven: {event["score"]:.2f} &nbsp;·&nbsp; '
+        f'Operator birkac saniyede karar vermeli — el bolgesi ve tam kare asagida.</div></div>',
+        unsafe_allow_html=True,
     )
 
     snapshot = api_get_snapshot_bytes(event["id"])
-    cols = st.columns(2)
     if snapshot:
+        cols = st.columns(2)
         hand_crop = _crop_from_snapshot(snapshot, details)
         with cols[0]:
             if hand_crop is not None:
@@ -276,25 +428,11 @@ def _render_weapon_card(event: dict) -> None:
     else:
         st.caption("Bu olay icin kayitli goruntu yok.")
 
-    current_status = event["status"]
-    action_cols = st.columns(3)
-    if current_status == EventStatus.NEW.value:
-        if action_cols[0].button("Inceleniyor", key=f"weapon_review_{event['id']}"):
-            _apply_status_change(event, EventStatus.UNDER_REVIEW.value)
-    elif current_status == EventStatus.UNDER_REVIEW.value:
-        if action_cols[0].button("Dogrulandi", key=f"weapon_confirm_{event['id']}"):
-            _apply_status_change(event, EventStatus.CONFIRMED.value)
-        if action_cols[1].button("Yanlis Alarm", key=f"weapon_false_{event['id']}"):
-            _apply_status_change(event, EventStatus.FALSE_ALARM.value)
-    else:
-        st.caption("Bu olay icin baska bir islem yok (durum kesinlesti).")
-
-    if st.session_state.get("just_confirmed_critical") == event["id"]:
-        _render_emergency_checklist(event)
+    _render_status_actions(event, "weapon")
 
 
 def render_events_page() -> None:
-    st.header("Olaylar")
+    _render_topbar("Olay akisi — dogrulama ve durum yonetimi")
 
     cols = st.columns(4)
     event_type = cols[0].selectbox("Tur", ["Tumu", *EVENT_TYPES])
@@ -310,6 +448,7 @@ def render_events_page() -> None:
     )
     if events is None:
         return
+    _render_kpis(events)
     if not events:
         st.info("Filtreye uyan olay yok.")
         return
@@ -327,10 +466,11 @@ def render_events_page() -> None:
 
 
 def render_metrics_page() -> None:
-    st.header("Metrikler")
+    _render_topbar("Metrikler — olay dagilimi ve dogrulama kalitesi")
     events = api_list_events()
     if events is None:
         return
+    _render_kpis(events)
     if not events:
         st.info("Henuz kayitli olay yok.")
         return
@@ -437,7 +577,7 @@ def _render_break_times_editor(config: Any, overrides_path: str) -> None:
 
 
 def render_settings_page() -> None:
-    st.header("Ayarlar")
+    _render_topbar("Ayarlar — teneffus saatleri, bolgeler, esikler")
     cols = st.columns(2)
     config_path = cols[0].text_input("Config dosyasi", value="configs/default.yaml")
     overrides_path = cols[1].text_input("Overrides dosyasi", value="configs/overrides.yaml")
@@ -547,20 +687,29 @@ def render_settings_page() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="SAFE SCHOOL AI", layout="wide")
+    st.set_page_config(page_title="SAFE SCHOOL AI", page_icon="🛡️", layout="wide")
+    _inject_css()
     _ensure_session_defaults()
 
-    st.sidebar.title("SAFE SCHOOL AI")
-    st.sidebar.caption("Karar destek erken uyari paneli -- insan dogrulamasi gerektirir.")
-    st.sidebar.header("Baglanti")
-    st.session_state["api_url"] = st.sidebar.text_input(
-        "API Adresi", value=st.session_state["api_url"]
-    )
-    st.session_state["api_key"] = st.sidebar.text_input(
-        "API Anahtari", value=st.session_state["api_key"], type="password"
+    st.sidebar.markdown(
+        '<div style="font-weight:800;font-size:1.25rem;letter-spacing:-.02em">'
+        'SAFE SCHOOL <span style="color:#37cabf">AI</span></div>'
+        '<div style="color:#64798a;font-size:.76rem;margin:.3rem 0 1rem">'
+        "Karar destek erken uyari paneli<br>insan dogrulamasi gerektirir</div>",
+        unsafe_allow_html=True,
     )
 
-    page = st.sidebar.radio("Sayfa", ["Canli", "Olaylar", "Metrikler", "Ayarlar"])
+    page = st.sidebar.radio(
+        "Sayfa", ["Canli", "Olaylar", "Metrikler", "Ayarlar"], label_visibility="collapsed"
+    )
+
+    with st.sidebar.expander("Baglanti"):
+        st.session_state["api_url"] = st.text_input(
+            "API Adresi", value=st.session_state["api_url"]
+        )
+        st.session_state["api_key"] = st.text_input(
+            "API Anahtari", value=st.session_state["api_key"], type="password"
+        )
     if page == "Canli":
         render_live_page()
     elif page == "Olaylar":
