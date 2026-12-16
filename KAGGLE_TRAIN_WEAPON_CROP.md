@@ -82,6 +82,9 @@ model.train(
     lr0=0.003,          # ince-ayar
     patience=15,        # 15 epoch iyileşme yoksa dur
     save_period=10,     # her 10 epoch'ta checkpoint (12s limit keserse kurtarır)
+    cache="ram",        # ZORUNLU: /kaggle/input bagli diski 92k kucuk dosyada
+                        # felaket yavas (~0.1 MB/s). İlk epoch ~1GB'i RAM'e alir,
+                        # sonraki epoch'lar RAM'den -> cok hizli. Yoksa 12s'e sigmaz.
     project=f"{WORK}/runs", name="weapon_m_crop_full",
     exist_ok=True, verbose=True,
     # not: /kaggle/input read-only -> "labels.cache not writeable" uyarisi
