@@ -61,12 +61,12 @@ from ultralytics import YOLO
 model = YOLO(BASE)
 model.train(
     data=f"{WORK}/data.yaml",
-    epochs=100,         # patience ile: plato olunca erken durur; 100 = tavan
+    epochs=50,          # patience ile: plato olunca erken durabilir
     imgsz=640,          # çıkarım da 640 (weapon_detector.predict varsayılanı)
     batch=32,           # T4×2: 16/GPU
     device=[0, 1],
     lr0=0.003,          # ince-ayar
-    patience=20,        # 20 epoch iyileşme yoksa dur
+    patience=15,        # 15 epoch iyileşme yoksa dur
     save_period=10,     # her 10 epoch'ta checkpoint (12s limit keserse kurtarır)
     project=f"{WORK}/runs", name="weapon_m_crop_full",
     exist_ok=True, verbose=True,
@@ -76,9 +76,8 @@ model.train(
 print("TRAIN DONE")
 
 # ⚠️ KAGGLE 12 SAAT LİMİTİ: ilk epoch bitince süresine bak.
-#   epoch_suresi × 100 > ~11 saat ise oturum ortada kesilir. O durumda:
-#     - imgsz=512'ye düşür (önemli ölçüde hızlanır, recall'a etkisi küçük), VEYA
-#     - epochs=60'a çek.
+#   epoch_suresi × 50 > ~11 saat ise oturum ortada kesilir. O durumda:
+#     - imgsz=512'ye düşür (önemli ölçüde hızlanır, recall'a etkisi küçük).
 #   save_period=10 sayesinde kesilse bile son last.pt indirilip devam ettirilebilir
 #   (YOLO(last.pt).train(..., resume=True)).
 ```
