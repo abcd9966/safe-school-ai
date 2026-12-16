@@ -24,7 +24,9 @@ ultralytics kurulumu için).
 ## 2. Tek-hücre notebook (kopyala-yapıştır)
 
 ```python
-import os, re, random, glob
+!pip install -q -U ultralytics   # Kaggle imajinda yoksa/eskiyse
+
+import re, random, glob
 from pathlib import Path
 
 # ----- 0. Yollar -----
