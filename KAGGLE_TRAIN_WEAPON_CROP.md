@@ -29,11 +29,23 @@ ultralytics kurulumu için).
 import re, random, glob
 from pathlib import Path
 
-# ----- 0. Yollar -----
-DS   = "/kaggle/input/weapon-handcrops"          # images/ + labels/
-BASE = "/kaggle/input/weapon-m-base/weapon_m_best.pt"
+# ----- 0. Yollar (otomatik bul -- dataset slug'i ne olursa olsun calisir) -----
+import os
 WORK = "/kaggle/working"
-IMG_DIR = f"{DS}/images"
+
+# Icinde en cok .jpg olan 'images' klasorunu bul (handcrops dataset'i)
+_img_cands = [c for c in glob.glob("/kaggle/input/**/images", recursive=True) if os.path.isdir(c)]
+_img_cands.sort(key=lambda c: len(os.listdir(c)), reverse=True)
+IMG_DIR = _img_cands[0] if _img_cands else None
+
+# Ilk .pt dosyasini bul (base model)
+_pts = glob.glob("/kaggle/input/**/*.pt", recursive=True)
+BASE = _pts[0] if _pts else None
+
+print("IMG_DIR:", IMG_DIR)
+print("BASE   :", BASE)
+assert IMG_DIR, "images/ klasoru bulunamadi! weapon-handcrops dataset'i attach edildi mi, zip tam yuklendi mi?"
+assert BASE, ".pt bulunamadi! weapon_m_best.pt dataset'i attach edildi mi?"
 
 # ----- 1. Sızıntısız (kaynak-kare bazlı) train/val split -----
 # Kırpıntı adı: <kaynak_stem>_<left|right>_<10hex>.jpg  -> kaynak kareye grupla
