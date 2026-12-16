@@ -59,6 +59,35 @@ altyapısının önce hazır olması gerektiğidir. Bunlar olmadan silah alarmı
    ancak tek başına alarm üretmez.
 5. Zamansal doğrulama: aynı track'te en az `k` karede, art arda tespit gerekir.
 
+### Eğitim stratejisi: model eğitim domaini = çıkarım domaini (kritik ders)
+Çıkarım iki aşamalı olduğu için (poz → `extract_hand_crops` → weapon dedektörü),
+weapon modeli **yalnızca bileğin ~0.5×bbox karesine** bakar. Dolayısıyla model de
+**el-kırpıntıları üzerinde** eğitilmelidir, tam-kare silah fotoğraflarıyla değil.
+
+Bu ders deneyle öğrenildi: tam-kare katalog (ürün/stüdyo) fotoğraflarıyla eğitilen
+model, el-kırpıntısı çıkarımında "elde nesne = silah" önyargısına düşüp zor
+negatiflerde aşırı yanlış alarm üretti (held-out arka planın ~%78'i handgun; okul
+bahçesi el-kırpıntısı yanlış alarmı @conf=0.50 ~%53). Model boyutunu büyütmek
+(nano→m→ince-ayar) bunu **kötüleştirdi** — sorun kapasite değil, domaindi.
+
+Çözüm boru hattı (`scripts/`):
+- `mine_hand_crop_dataset.py`: aynı `pose → extract_hand_crops` yolunu gerçek
+  görüntülere uygular, kırpıntıları YOLO seti olarak kaydeder. GT silah kutusu
+  kırpıntıyla yeterince örtüşürse pozitif (koordinat kırpıntı-yerel remap edilir),
+  aksi halde negatif. Katalog ürün fotoğrafları kendiliğinden elenir (kişi yok →
+  bilek yok → kırpıntı yok). Negatif kaynakları (Sohas confuser'ları, okul bahçesi
+  zor negatifleri, CCTV arka planı) bol tutulur; set ~%50 negatif olmalıdır
+  (tam-kare eğitimde arka plan yalnızca ~%8'di — hatanın ana nedeni buydu).
+- `split_handcrop_dataset.py`: **kaynak-kare bazlı** (ardışık video kareleri aynı
+  split'te) sızıntısız train/val böler ve `data.yaml` üretir.
+- `evaluate_weapon_crop_val.py`: held-out val kırpıntılarında (kontaminasyonsuz)
+  conf-eşik taraması — negatif kırpıntı yanlış pozitif oranı × pozitif recall.
+
+Ölçülen sonuç: kırpıntı-domaini ince-ayarı negatif-kırpıntı yanlış alarmını
+@conf=0.50 **%53 → %5.0**'e düşürdü (yaklaşım doğrulandı). Recall–yanlış alarm
+dengesi hedefin üstüne tam oturana kadar modül `detectors.weapon.model_weights:
+null` (kapalı) kalır.
+
 ### Kamera konumu
 Bahçe kamerası tek başına yetersiz kalabilir. Silah tespiti için en verimli yer, kişilerin kameraya
 yakın geçtiği **giriş kapıları ve turnikelerdir**. Modül, kamera bazında açılıp kapatılabilmelidir
