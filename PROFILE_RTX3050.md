@@ -143,6 +143,29 @@ için model yeniden eğitilmeli:
 - Eğitim setine zor negatifler (telefon/sopa/şemsiye/oyuncak) negatif örnek olarak.
 - Sonra bu tablo yeniden üretilip recall≥%85 ∧ FP≈0 ortak eşiği aranmalı.
 
+### Yeniden eğitim denemesi (fine-tune) — hâlâ geçemedi
+
+weapon_m'den ince ayar yapıldı (`weapon_m_ft`, 42 epoch, Kaggle T4x2): gerçek CCTV
+dağıtım-ortamı (5149 kare) + ~5600 zor negatif (Sohas benzer-nesneler + CCTV arka
+plan + AI bahçe sahneleri) eklendi. **Sonuç olumsuz:**
+
+| Ölçüm | weapon_m | weapon_m_ft (fine-tune) |
+|---|---:|---:|
+| Val precision / recall | %92 / %86 | %93 / %87 (nominal ↑) |
+| Zor negatif FP @0.50 (aynı 64 görsel, el kırpıntısı) | %48 | **%53 (↑ kötü)** |
+| Zor negatif FP @0.70 | %8 | **%19 (↑ kötü)** |
+| Confusion matrix: gerçek background → handgun | — | **%78** |
+
+Val metrikleri iyileşse de dağıtım yolu (el kırpıntısı) düzelmedi, hatta kötüleşti.
+**Kök neden:** (1) eğitim seti hâlâ ~%92 silah görseli — 62k katalog pozitifi, ~5600
+arka planı (%8) eziyor, "elde nesne = silah" önyargısı kırılamıyor; (2) zor negatifler
+tam-kare eklendi ama FP, bileğe zoom yapılmış **kırpıntıda** oluşuyor (yanlış ölçek/domain).
+
+**Gerçek çözüm (sonraki iterasyon):** katalogu ~10k'ya indir + **kırpıntı-seviyesi**
+negatif ekle (pose ile sahnelerden el kırpıntılarını çıkarıp negatif kullan; eğitim
+ile çıkarım aynı ölçekte olsun), veya giriş kamerasında tam-kare çıkarıma geç.
+Bu tutturulana dek modül kapalı kalır.
+
 > Görüntü toplama kuralı (CLAUDE.md 2.1): kapalı alanda, yetişkin gözetiminde,
 > açıkça oyuncak/replika nesnelerle. Kamu alanında çekim yapılmaz.
 
