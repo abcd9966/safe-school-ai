@@ -86,3 +86,15 @@ def test_summarize_counts_recall_and_false_alarm() -> None:
     text = "\n".join(summarize(results, names))
     assert "TP 1/2, FP 1/2" in text
     assert "50.0%" in text
+
+
+def test_rule_grid_names_are_distinct() -> None:
+    from scripts.evaluate_fight_videos import parse_rule, rule_prefix
+
+    rule = parse_rule("1.5,1,0.5")
+    assert rule == (1.5, 1.0, 0.5)
+    assert rule_prefix(rule) == "kural[1.5/1/0.5]"
+    assert rule_prefix(None) == RULE_ONLY
+    assert setting_names([0.5], True, rule_prefix(rule)) == [
+        "kural[1.5/1/0.5]", "kural[1.5/1/0.5]+dog@0.5"
+    ]

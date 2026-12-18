@@ -8,6 +8,13 @@ ayarlar birlikte degerlendirilir (birebir ayni veride karsilastirma):
 Her ayarin kendi AlertManager'i (k-of-n dogrulama, cooldown) vardir; bir
 videoda en az bir FIGHT olayi olusursa o video "alarm verdi" sayilir.
 
+Kural esik taramasi: `--rule-grid 0.8,2.5,1.5 1.5,1.0,0.5` her
+"yakinlik,bilek_hizi,min_sure" ucluleri icin ayri dedektor kurar; isimler
+"kural[0.8/2.5/1.5]" ve "kural[...]+dog@t" olur. Poz/takip yine bir kez
+calisir. `--save-tracks f.pkl` takip sonuclarini kaydeder, `--load-tracks
+f.pkl` videoyu hic acmadan ayni sonuclar uzerinde yeniden olcer (yerelde
+hizli esik ayari icin).
+
 Klasor yapisi (RWF-2000): <root>/<split>/Fight/*.avi, <root>/<split>/NonFight/*.avi
 
 Ornek:
@@ -21,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
+import pickle
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,11 +79,26 @@ def list_labeled_videos(root: Path, split: str) -> list[tuple[Path, int]]:
     return items
 
 
-def setting_names(thresholds: list[float], with_verifier: bool) -> list[str]:
-    names = [RULE_ONLY]
+def setting_names(
+    thresholds: list[float], with_verifier: bool, prefix: str = RULE_ONLY
+) -> list[str]:
+    names = [prefix]
     if with_verifier:
-        names += [f"kural+dog@{t:g}" for t in thresholds]
+        names += [f"{prefix}+dog@{t:g}" for t in thresholds]
     return names
+
+
+def rule_prefix(rule: tuple[float, float, float] | None) -> str:
+    if rule is None:
+        return RULE_ONLY
+    return f"{RULE_ONLY}[{rule[0]:g}/{rule[1]:g}/{rule[2]:g}]"
+
+
+def parse_rule(text: str) -> tuple[float, float, float]:
+    parts = [float(x) for x in text.split(",")]
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError("kural uclusu 'yakinlik,bilek_hizi,min_sure' olmali")
+    return parts[0], parts[1], parts[2]
 
 
 def build_fight_detector(config: SafeSchoolConfig, overrides: dict[str, float]) -> FightDetector:
@@ -103,40 +126,27 @@ def new_alert_manager(config: SafeSchoolConfig) -> AlertManager:
     )
 
 
-def evaluate_video(
+Frames = list[tuple[float, list[Any]]]
+
+
+def track_video(
     path: Path,
-    label: int,
     config: SafeSchoolConfig,
-    detector: FightDetector,
-    verifier: PoseFightVerifierProtocol | None,
-    thresholds: list[float],
     target_fps: float,
     device: Literal["auto", "cpu", "cuda"],
-) -> VideoResult:
-    result = VideoResult(path=str(path), label=label)
-    names = setting_names(thresholds, verifier is not None)
-    managers = {name: new_alert_manager(config) for name in names}
-    result.first_alarm_s = {name: None for name in names}
-    window_s = config.detectors.fight.window_s
-
+) -> Frames:
+    """Videoyu target_fps'e orneklayip her karenin (zaman, gozlemler) listesini dondurur."""
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         logger.warning("Video acilamadi: %s", path)
-        return result
+        return []
     src_fps = cap.get(cv2.CAP_PROP_FPS) or target_fps
     step = max(1, round(src_fps / target_fps))
-
     # Her video icin yeni takipci: ByteTrack durumu videolar arasinda tasinmaz.
     tracker = PoseTracker(
         weights=config.model.pose_weights, conf=config.model.conf, device=device
     )
-    buffer = TrackBuffer(
-        window_seconds=max(10.0, window_s * 2),
-        smooth_keypoints=config.model.smooth_keypoints,
-        min_cutoff=config.model.smooth_min_cutoff,
-        beta=config.model.smooth_beta,
-        min_confidence=config.model.keypoint_conf_threshold,
-    )
+    frames: Frames = []
     index = 0
     try:
         while True:
@@ -145,26 +155,56 @@ def evaluate_video(
                 break
             if index % step == 0:
                 now = index / max(src_fps, 1.0)
-                observations = tracker.track(image, timestamp=now, frame_index=index)
-                buffer.update(observations, now=now)
-                result.frames += 1
-                result.max_people = max(result.max_people, len(observations))
-                tracks = buffer.active_tracks()
-                rule = detector.evaluate(tracks, camera_id="eval", now=now)
-                if rule:
-                    result.rule_candidate_frames += 1
-                per_setting = score_candidates(
-                    rule, tracks, verifier, thresholds, now - window_s, result
-                )
-                for name in names:
-                    events = managers[name].process(per_setting.get(name, []), now=now)
-                    if any(e.event_type == EventType.FIGHT for e in events) and (
-                        result.first_alarm_s[name] is None
-                    ):
-                        result.first_alarm_s[name] = now
+                frames.append((now, tracker.track(image, timestamp=now, frame_index=index)))
             index += 1
     finally:
         cap.release()
+    return frames
+
+
+def replay_video(
+    path: str,
+    label: int,
+    frames: Frames,
+    config: SafeSchoolConfig,
+    detectors: dict[str, FightDetector],
+    verifier: PoseFightVerifierProtocol | None,
+    thresholds: list[float],
+) -> VideoResult:
+    """Kayitli takip sonuclarini her kural ayari icin dedektor + alarm
+    yoneticisinden gecirir. `detectors` anahtari ayar on ekidir."""
+    result = VideoResult(path=path, label=label)
+    window_s = config.detectors.fight.window_s
+    names = {
+        prefix: setting_names(thresholds, verifier is not None, prefix) for prefix in detectors
+    }
+    managers = {n: new_alert_manager(config) for ns in names.values() for n in ns}
+    result.first_alarm_s = dict.fromkeys(managers)
+    buffer = TrackBuffer(
+        window_seconds=max(10.0, window_s * 2),
+        smooth_keypoints=config.model.smooth_keypoints,
+        min_cutoff=config.model.smooth_min_cutoff,
+        beta=config.model.smooth_beta,
+        min_confidence=config.model.keypoint_conf_threshold,
+    )
+    for now, observations in frames:
+        buffer.update(observations, now=now)
+        result.frames += 1
+        result.max_people = max(result.max_people, len(observations))
+        tracks = buffer.active_tracks()
+        for prefix, detector in detectors.items():
+            rule = detector.evaluate(tracks, camera_id="eval", now=now)
+            if rule and prefix == next(iter(detectors)):
+                result.rule_candidate_frames += 1
+            per_setting = score_candidates(
+                rule, tracks, verifier, thresholds, now - window_s, result, prefix
+            )
+            for name in names[prefix]:
+                events = managers[name].process(per_setting.get(name, []), now=now)
+                if any(e.event_type == EventType.FIGHT for e in events) and (
+                    result.first_alarm_s[name] is None
+                ):
+                    result.first_alarm_s[name] = now
     return result
 
 
@@ -175,14 +215,15 @@ def score_candidates(
     thresholds: list[float],
     window_start: float,
     result: VideoResult,
+    prefix: str = RULE_ONLY,
 ) -> dict[str, list[EventCandidate]]:
     """Kural adaylarini her ayar icin filtreler (FightDetector'daki dogrulayici
     mantigiyla ayni: ayni pencere, olasilik >= esik ise gecer, skor = olasilik)."""
-    out: dict[str, list[EventCandidate]] = {RULE_ONLY: list(rule)}
+    out: dict[str, list[EventCandidate]] = {prefix: list(rule)}
     if verifier is None:
         return out
     for t in thresholds:
-        out[f"kural+dog@{t:g}"] = []
+        out[f"{prefix}+dog@{t:g}"] = []
     for cand in rule:
         id_a, id_b = cand.track_ids
         obs_a = [o for o in tracks[id_a].observations if o.timestamp >= window_start]
@@ -191,7 +232,7 @@ def score_candidates(
         result.max_verifier_prob = max(result.max_verifier_prob, prob)
         for t in thresholds:
             if prob >= t:
-                out[f"kural+dog@{t:g}"].append(
+                out[f"{prefix}+dog@{t:g}"].append(
                     EventCandidate(
                         event_type=cand.event_type,
                         severity=cand.severity,
@@ -213,7 +254,7 @@ def summarize(results: list[VideoResult], names: list[str]) -> list[str]:
         f"kural adayi uretilen kavga videosu: "
         f"{sum(r.label == 1 and r.rule_candidate_frames > 0 for r in results)}/{n_pos}, "
         f"normal: {sum(r.label == 0 and r.rule_candidate_frames > 0 for r in results)}/{n_neg}",
-        f"{'Ayar':<16}{'Recall':>10}{'Precision':>11}{'Yanlis alarm':>15}{'Gecikme':>10}",
+        f"{'Ayar':<30}{'Recall':>10}{'Precision':>11}{'Yanlis alarm':>15}{'Gecikme':>10}",
     ]
     for name in names:
         tp = sum(r.label == 1 and r.first_alarm_s[name] is not None for r in results)
@@ -227,7 +268,7 @@ def summarize(results: list[VideoResult], names: list[str]) -> list[str]:
         ]
         delay = f"{sum(delays) / len(delays):.2f}s" if delays else "-"
         lines.append(
-            f"{name:<16}{recall:>10.1%}{precision:>11.1%}{fpr:>15.1%}{delay:>10}"
+            f"{name:<30}{recall:>10.1%}{precision:>11.1%}{fpr:>15.1%}{delay:>10}"
             f"   (TP {tp}/{n_pos}, FP {fp}/{n_neg})"
         )
     return lines
@@ -252,7 +293,7 @@ def write_csv(path: Path, results: list[VideoResult], names: list[str]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="FIGHT yolunu etiketli videolarda olcer")
-    ap.add_argument("--dataset-dir", required=True, help="RWF-2000 koku (train/ ve val/ icerir)")
+    ap.add_argument("--dataset-dir", default=None, help="RWF-2000 koku (train/ ve val/ icerir)")
     ap.add_argument("--split", default="val")
     ap.add_argument("--config", default="configs/default.yaml")
     ap.add_argument("--verifier-weights", default=None, help="Verilmezse yalniz kural olculur")
@@ -263,6 +304,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--proximity", type=float, default=None, help="Kural esigini ezer")
     ap.add_argument("--wrist-speed", type=float, default=None, help="Kural esigini ezer")
     ap.add_argument("--min-duration", type=float, default=None, help="Kural esigini ezer")
+    ap.add_argument(
+        "--rule-grid", type=parse_rule, nargs="+", default=None,
+        help="Birden fazla 'yakinlik,bilek_hizi,min_sure' kural ayari (tek kosuda)",
+    )
+    ap.add_argument("--save-tracks", default=None, help="Takip sonuclarini pickle'a yaz")
+    ap.add_argument("--load-tracks", default=None, help="Video yerine kayitli takipten olc")
     ap.add_argument("--output-csv", default="outputs/fight_video_eval.csv")
     ap.add_argument("--log-level", default="INFO")
     return ap
@@ -282,7 +329,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         if value is not None
     }
-    detector = build_fight_detector(config, overrides)
+    if args.rule_grid:
+        detectors = {
+            rule_prefix(r): build_fight_detector(
+                config, {"proximity": r[0], "wrist_speed": r[1], "min_duration_s": r[2]}
+            )
+            for r in args.rule_grid
+        }
+    else:
+        detectors = {RULE_ONLY: build_fight_detector(config, overrides)}
     verifier = (
         TorchPoseFightVerifier(
             args.verifier_weights,
@@ -293,27 +348,39 @@ def main(argv: list[str] | None = None) -> int:
         else None
     )
     thresholds = sorted(args.thresholds)
-    names = setting_names(thresholds, verifier is not None)
+    names = [
+        n for prefix in detectors for n in setting_names(thresholds, verifier is not None, prefix)
+    ]
 
-    items = list_labeled_videos(Path(args.dataset_dir), args.split)
-    if args.limit is not None:
-        pos = [i for i in items if i[1] == 1][: args.limit]
-        neg = [i for i in items if i[1] == 0][: args.limit]
-        items = pos + neg
-    logger.info(
-        "%d video, ayarlar: %s, kural esikleri: %s", len(items), names, overrides or "config"
-    )
+    if not args.load_tracks and not args.dataset_dir:
+        raise SystemExit("--dataset-dir veya --load-tracks gereklidir")
+    if args.load_tracks:
+        with open(args.load_tracks, "rb") as fh:
+            tracked: list[tuple[str, int, Frames]] = pickle.load(fh)  # noqa: S301 - kendi dosyamiz
+        logger.info("%d video kayitli takipten yuklendi", len(tracked))
+    else:
+        items = list_labeled_videos(Path(args.dataset_dir), args.split)
+        if args.limit is not None:
+            pos = [i for i in items if i[1] == 1][: args.limit]
+            neg = [i for i in items if i[1] == 0][: args.limit]
+            items = pos + neg
+        logger.info("%d video, ayarlar: %s", len(items), names)
+        tracked = []
+        started = time.time()
+        for i, (path, label) in enumerate(items, 1):
+            tracked.append((str(path), label, track_video(path, config, args.fps, args.device)))
+            if i % 50 == 0 or i == len(items):
+                logger.info("%d/%d video (%.0f sn)", i, len(items), time.time() - started)
+        if args.save_tracks:
+            Path(args.save_tracks).parent.mkdir(parents=True, exist_ok=True)
+            with open(args.save_tracks, "wb") as fh:
+                pickle.dump(tracked, fh)
+            logger.info("Takip sonuclari kaydedildi: %s", args.save_tracks)
 
-    results: list[VideoResult] = []
-    started = time.time()
-    for i, (path, label) in enumerate(items, 1):
-        results.append(
-            evaluate_video(
-                path, label, config, detector, verifier, thresholds, args.fps, args.device
-            )
-        )
-        if i % 50 == 0 or i == len(items):
-            logger.info("%d/%d video (%.0f sn)", i, len(items), time.time() - started)
+    results = [
+        replay_video(path, label, frames, config, detectors, verifier, thresholds)
+        for path, label, frames in tracked
+    ]
 
     write_csv(Path(args.output_csv), results, names)
     for line in summarize(results, names):
