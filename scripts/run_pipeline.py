@@ -182,9 +182,16 @@ def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
     broadcaster = FrameBroadcaster()
     start_mjpeg_server(broadcaster, port=port)
 
+    timing = {"last": None, "fps": 0.0}
+
     def observer(frame, observations, new_events) -> None:  # noqa: ANN001
+        now = time.monotonic()
+        if timing["last"] is not None and now > timing["last"]:
+            inst = 1.0 / (now - timing["last"])
+            timing["fps"] = inst if timing["fps"] == 0.0 else 0.9 * timing["fps"] + 0.1 * inst
+        timing["last"] = now
         canvas = frame.image.copy()
-        _draw_overlay(canvas, observations, fps=0.0)
+        _draw_overlay(canvas, observations, fps=timing["fps"])
         for i, event in enumerate(new_events):
             color = _SEVERITY_BGR.get(event.severity.value, (0, 0, 255))
             text = f"OLAY: {event.event_type.value} ({event.severity.value})"
