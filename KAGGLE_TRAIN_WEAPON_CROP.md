@@ -1,5 +1,12 @@
 # WEAPON kırpıntı-domaini (hand-crop) tam eğitim — Kaggle T4×2
 
+> **SONUÇ (2026-12-17):** 26/50 epoch'ta Kaggle 12 saat limitiyle durdu
+> (~1.536 sn/epoch), metrikler hâlâ yükseliyordu. Held-out 10.345 kırpıntıda
+> eşik **0,36: recall %86,0 / yanlış alarm %4,7** → kırpıntı-düzeyi hedef
+> (recall≥%85 ∧ FP≤%5) **sağlandı** (0,34–0,38 aralığı). Model:
+> `runsweapon_crop_full/best.pt`. Olay düzeyi (video) testi henüz yapılmadı.
+> Kaldığı yerden devam için bkz. Bölüm 2b.
+>
 > Amaç: `weapon_m best.pt`'yi **el-kırpıntısı domaininde** ince-ayarlayıp
 > gate'i geçmek. Sinyal koşusu (6 epoch, 16k alt küme) negatif-kırpıntı yanlış
 > alarmını @0.50 **%53 → %5.0**'e düşürdü; bu tam koşu recall–FP eğrisini
@@ -47,6 +54,28 @@ print("BASE   :", BASE)
 assert IMG_DIR, "images/ klasoru bulunamadi! weapon-handcrops dataset'i attach edildi mi, zip tam yuklendi mi?"
 assert BASE, ".pt bulunamadi! weapon_m_best.pt dataset'i attach edildi mi?"
 
+# ----- 0b. Veriyi /kaggle/input'tan yerel diske kopyala (ZORUNLU) -----
+# /kaggle/input bagli diski 92k kucuk dosyada ~0.1 MB/s -> egitim baslamiyor gibi
+# gorunur. cache="ram" COZUM DEGIL: kirpintilar imgsz=640'a buyutulerek
+# saklanir -> ~92k x 1.2 MB = ~113 GB RAM (Kaggle'da ~30 GB var).
+# Cozum: 32 thread ile /tmp'ye kopyala (birkac dakika), cache=False.
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+LOCAL = "/tmp/hc"
+LBL_DIR = str(Path(IMG_DIR).parent / "labels")
+for sub in ("images", "labels"):
+    os.makedirs(f"{LOCAL}/{sub}", exist_ok=True)
+def _cp(args):
+    src, dst = args
+    if not os.path.exists(dst):
+        shutil.copyfile(src, dst)
+jobs = [(f"{IMG_DIR}/{n}", f"{LOCAL}/images/{n}") for n in os.listdir(IMG_DIR)]
+jobs += [(f"{LBL_DIR}/{n}", f"{LOCAL}/labels/{n}") for n in os.listdir(LBL_DIR)]
+with ThreadPoolExecutor(32) as ex:
+    list(ex.map(_cp, jobs))
+IMG_DIR = f"{LOCAL}/images"
+print("kopyalandi:", len(os.listdir(IMG_DIR)), "goruntu ->", IMG_DIR)
+
 # ----- 1. Sızıntısız (kaynak-kare bazlı) train/val split -----
 # Kırpıntı adı: <kaynak_stem>_<left|right>_<10hex>.jpg  -> kaynak kareye grupla
 CROP_SUFFIX = re.compile(r"_(left|right)_[0-9a-f]{10}$")
@@ -82,9 +111,7 @@ model.train(
     lr0=0.003,          # ince-ayar
     patience=15,        # 15 epoch iyileşme yoksa dur
     save_period=10,     # her 10 epoch'ta checkpoint (12s limit keserse kurtarır)
-    cache="ram",        # ZORUNLU: /kaggle/input bagli diski 92k kucuk dosyada
-                        # felaket yavas (~0.1 MB/s). İlk epoch ~1GB'i RAM'e alir,
-                        # sonraki epoch'lar RAM'den -> cok hizli. Yoksa 12s'e sigmaz.
+    cache=False,        # veri /tmp'de (yerel disk); cache="ram" ~113 GB ister -> OOM
     project=f"{WORK}/runs", name="weapon_m_crop_full",
     exist_ok=True, verbose=True,
     # not: /kaggle/input read-only -> "labels.cache not writeable" uyarisi
@@ -92,12 +119,30 @@ model.train(
 )
 print("TRAIN DONE")
 
-# ⚠️ KAGGLE 12 SAAT LİMİTİ: ilk epoch bitince süresine bak.
-#   epoch_suresi × 50 > ~11 saat ise oturum ortada kesilir. O durumda:
-#     - imgsz=512'ye düşür (önemli ölçüde hızlanır, recall'a etkisi küçük).
-#   save_period=10 sayesinde kesilse bile son last.pt indirilip devam ettirilebilir
-#   (YOLO(last.pt).train(..., resume=True)).
+# ⚠️ KAGGLE 12 SAAT LİMİTİ: ölçülen ~1.536 sn/epoch -> 12 saatte ~26 epoch.
+#   50 epoch tek oturuma sığmaz; Bölüm 2b ile kaldığı yerden devam ettir.
 ```
+
+## 2b. Kaldığı yerden devam (ikinci 12 saatlik oturum)
+
+İlk oturumun `runs/weapon_m_crop_full/weights/last.pt` dosyasını (optimizer
+durumu içinde) yeni bir Kaggle dataset'i olarak yükle (ör. `weapon-crop-last`).
+`resume=True`, `last.pt` içindeki argümanları (data yolu, epoch sayısı,
+`/tmp/hc` yolları) aynen kullanır; bu yüzden **önce Hücre 0, 0b ve 1'i aynen
+çalıştır** (aynı seed → aynı split, aynı `/kaggle/working/data.yaml`), sonra:
+
+```python
+import glob, shutil
+from ultralytics import YOLO
+LAST = [p for p in glob.glob("/kaggle/input/**/last.pt", recursive=True)][0]
+RUN = "/kaggle/working/runs/weapon_m_crop_full/weights"
+os.makedirs(RUN, exist_ok=True)
+shutil.copy(LAST, f"{RUN}/last.pt")   # resume, kendi run klasöründe yazabilmeli
+YOLO(f"{RUN}/last.pt").train(resume=True)
+```
+
+> Not: Hücre 0'daki `BASE` araması ilk bulduğu `.pt`'yi alır; resume oturumunda
+> base dataset'ini ekleme ya da `BASE`'i yok say (resume onu kullanmaz).
 
 ## 3. Held-out değerlendirme + indirme (ikinci hücre)
 
@@ -133,8 +178,14 @@ for t in (0.25,0.40,0.50,0.60,0.70,0.80):
 ```
 
 ## 4. Sonra (yerelde)
-- `best.pt`'yi indir → `runsweapon_crop/weapon_m_crop_full/weights/` altına koy.
-- Yerelde tam held-out eval: `python scripts/evaluate_weapon_crop_val.py --val data/raw/weapon_handcrops/val.txt --weapon-weights <best.pt> --device cuda`
+- `best.pt`'yi indir → `runsweapon_crop_full/best.pt` olarak koy.
+- **Kaggle'ın val listesini kullan:** Kaggle split'i yerel `val.txt`'den farklıdır
+  (yerel val kırpıntılarının bir kısmı Kaggle'da train'deydi → kontamine).
+  İndirilen `val.txt`'deki adlar Kaggle için temizlenmiş (`[^A-Za-z0-9._-]`→`_`)
+  olduğundan yerel dosyalara aynı kuralla eşlenir →
+  `data/raw/weapon_handcrops/val_kaggle.txt` (10.345 / 0 eksik).
+- Yerelde held-out eval:
+  `python scripts/evaluate_weapon_crop_val.py --val data/raw/weapon_handcrops/val_kaggle.txt --weapon-weights runsweapon_crop_full/best.pt --device cuda --thresholds 0.25 0.30 0.34 0.36 0.38 0.40 0.50`
 - Eğer bir eşik **recall≥%85 ∧ FP≤%5**'i sağlıyorsa: `configs/default.yaml` →
   `detectors.weapon.model_weights: <best.pt>` ve `detectors.weapon.conf: <eşik>`.
   Sağlamıyorsa modül `null` (kapalı) kalır — dürüst "değerlendirildi, henüz hazır değil" hikâyesi.

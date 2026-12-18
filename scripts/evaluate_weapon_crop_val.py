@@ -56,6 +56,13 @@ def main() -> None:
         help="Her sinif (poz/neg) icin en fazla N kirpinti (0 = hepsi). Hizli sinyal icin.",
     )
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument(
+        "--thresholds",
+        type=float,
+        nargs="+",
+        default=list(_THRESHOLDS),
+        help="Taranacak conf esikleri.",
+    )
     args = ap.parse_args()
 
     paths = [Path(line) for line in Path(args.val).read_text().splitlines() if line.strip()]
@@ -100,7 +107,7 @@ def main() -> None:
     print(f"{'esik':>6} | {'NEG FP orani':>12} | {'POZ recall':>10} | fark(recall-FP)")
     print("-" * 66)
     best = None
-    for t in _THRESHOLDS:
+    for t in sorted(args.thresholds):
         fp = sum(1 for m in neg_maxconf if m >= t) / len(neg_maxconf) if neg_maxconf else 0.0
         rec = sum(1 for m in pos_maxconf if m >= t) / len(pos_maxconf) if pos_maxconf else 0.0
         gap = rec - fp
