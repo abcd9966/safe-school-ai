@@ -217,8 +217,19 @@ def api_list_events(**params: Any) -> list[dict] | None:
     if response.status_code == 401:
         st.error("API anahtarı geçersiz veya eksik. Soldaki Bağlantı bölümünden girin.")
         return None
-    response.raise_for_status()
-    return response.json()
+    try:
+        response.raise_for_status()
+        data = response.json()
+    except (httpx.HTTPStatusError, ValueError):
+        _empty(
+            "Bu adreste SAFE SCHOOL API yanıt vermiyor",
+            f"<br>Adres: <code>{_esc(st.session_state['api_url'])}</code> "
+            f"(yanıt: {response.status_code}). Bu portu başka bir program kullanıyor "
+            "olabilir; API'yi farklı bir portta başlatıp adresi soldaki Bağlantı "
+            "bölümünden değiştirin.",
+        )
+        return None
+    return data if isinstance(data, list) else []
 
 
 def api_update_status(event_id: int, new_status: str) -> tuple[bool, str]:
@@ -315,9 +326,12 @@ def render_live_page() -> None:
         else:
             _empty(
                 "Canlı akış bağlı değil",
-                "<br>Sistemi yayın moduyla başlatın:<br>"
-                "<code>run_pipeline.py --source rtsp://... --db events.db --stream-port 8090</code>"
-                "<br>sonra adresi yukarıya girin.",
+                "<br>Proje klasöründe ayrı bir terminalde sistemi yayın moduyla başlatın:<br>"
+                "<code>python scripts/run_pipeline.py --source data/samples/fall.mp4 "
+                "--db events.db --stream-port 8090</code><br>"
+                "Okul kamerası için <code>--source</code> yerine kameranın "
+                "<code>rtsp://kullanici:parola@kamera-ip:554/stream</code> adresini yazın; "
+                "sonra <code>http://localhost:8090/stream</code> adresini yukarıya girin.",
             )
 
     with right:
