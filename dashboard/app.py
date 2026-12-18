@@ -295,6 +295,18 @@ def _mini_event_html(event: dict) -> str:
     )
 
 
+def _stream_src(url: str) -> str:
+    """Kullanici yalnizca sunucu adresini girdiyse (or. http://localhost:8090)
+    MJPEG yolunu ekler; kok adres goruntu degil HTML sayfasi dondurur."""
+    url = url.strip()
+    if "://" not in url:
+        url = "http://" + url
+    scheme, rest = url.split("://", 1)
+    if "/" not in rest.rstrip("/"):
+        return f"{scheme}://{rest.rstrip('/')}/stream"
+    return url
+
+
 def render_live_page() -> None:
     _render_topbar("Canlı")
     events = api_list_events()
@@ -317,7 +329,7 @@ def render_live_page() -> None:
         st.session_state["stream_url"] = stream_url
         if stream_url:
             st.markdown(
-                f'<div class="livewrap"><img src="{_esc(stream_url)}"></div>',
+                f'<div class="livewrap"><img src="{_esc(_stream_src(stream_url))}"></div>',
                 unsafe_allow_html=True,
             )
             st.caption(
