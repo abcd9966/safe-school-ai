@@ -42,7 +42,7 @@ streamlit run dashboard/app.py
 |---|---:|---:|---:|---|
 | FALL | %100 | %100 | 3.55 sn | R≥%85, P≥%80, ≤5 sn ✓ |
 | INTRUSION | %100 | %100 | 3.83 sn | R≥%95, ≤5 sn ✓ |
-| İşlem hızı | — | — | ~10 FPS | ≥10 FPS ✓ |
+| İşlem hızı | — | — | CPU 12,1 FPS (GPU 49,8; 4 model açık 12,5) | ≥10 FPS ✓ |
 
 > Not: Tek demo klibi; geniş saha değerlendirmesi gelecek iş. Ama boru hattının
 > uçtan uca ve gerçek veride çalıştığını kanıtlar.

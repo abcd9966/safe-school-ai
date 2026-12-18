@@ -720,7 +720,11 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
   etiketlenmiş düşme/kavga videolarıyla ölçülmüş bir precision/recall raporu yoktur.
 - ONNX dışa aktarma mevcuttur ama pipeline hâlâ PyTorch üzerinden çalışır; ONNX
   Runtime ile çıkarım entegrasyonu yapılmadı.
-- CPU'da (dizüstü, nano model) ölçülen FPS çözünürlüğe göre değişir; 320×240'ta
-  ısındıktan sonra ~15 FPS, `cProfile` altında (ek yük nedeniyle) ~9-10 FPS ölçülmüştür.
+- FPS `scripts/benchmark_fps.py` ile ölçülür (profilsiz, ısınma kareleri hariç,
+  kaynak hız sınırı yok). 640×480 `fall.mp4`, varsayılan config (poz + araç):
+  dizüstü **CPU 12,1 FPS**, RTX 3050 **49,8 FPS**; dört model birden açık
+  (poz + silah + araç + duman/alev, 1 kişi) RTX 3050'de **12,5 FPS**.
+  `profile_pipeline.py`'nin verdiği ~9,5 FPS cProfile ek yükü ve ilk karedeki
+  model ısınmasını da içerdiği için gerçek hızı yansıtmaz.
 - Dockerfile/docker-compose.yml yazıldı ve YAML olarak doğrulandı ama gerçek bir
   `docker build` ile denenmedi (geliştirme ortamında Docker yok).

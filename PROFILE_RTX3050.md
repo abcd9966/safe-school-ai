@@ -9,6 +9,27 @@ kullanılmamıştır (CLAUDE.md gizlilik ilkesi).
 > python scripts/profile_fps_vram.py --weights <agirlik.pt> --device cuda --imgsz 640
 > ```
 
+## Uçtan uca hız (gerçek video, `scripts/benchmark_fps.py`, 2026-12-18)
+
+Kareler `data/samples/fall.mp4`'ten (640×480, 1 kişi) doğrudan okunur; ilk 10
+kare (ısınma) hariç, cProfile yok, kaynak `max_fps` sınırı yok.
+
+| Yapılandırma | Cihaz | ms/kare | FPS |
+|---|---|---:|---:|
+| Varsayılan (poz + araç) | dizüstü CPU | 82,5 | **12,1** |
+| Varsayılan (poz + araç) | RTX 3050 | 20,1 | **49,8** |
+| Dört model (poz + silah + araç + duman/alev) | RTX 3050 | 80,3 | **12,5** |
+
+Dört model açıkken modül payları: poz+takip 10,7 ms, silah 41,2 ms (2 el
+kırpıntısı × ~20 ms, imgsz 640), araç 9,5 ms, duman/alev 18,3 ms.
+Önceki "~9,4 FPS" değeri `profile_pipeline.py`'den geliyordu ve cProfile ek
+yükü + ilk karedeki model ısınmasını içerdiği için gerçek hızı yansıtmıyordu.
+
+**Optimizasyon notu (uygulanmadı):** silah kırpıntılarını tek `predict`
+çağrısında toplu işlemek hız kazandırmadı (50,4 → 49,9 ms); FP16 ise ~%40
+hızlandırdı (50 → 30 ms). FP16'ya geçilirse eşik taraması
+(`evaluate_weapon_crop_val.py`) FP16 ile yeniden yapılmalıdır.
+
 ## Sonuçlar (640px, CUDA)
 
 | Model | Ağırlık | FPS | Gecikme ort. | Yerleşik VRAM | Çıkarım piki | Toplam pik |
