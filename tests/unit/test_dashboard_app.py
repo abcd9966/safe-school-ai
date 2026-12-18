@@ -22,7 +22,7 @@ def test_switching_to_each_page_does_not_crash() -> None:
     at = AppTest.from_file(APP_PATH)
     at.run(timeout=15)
 
-    for page in ("Olaylar", "Metrikler", "Ayarlar", "Canli"):
+    for page in ("Olaylar", "Metrikler", "Sistem", "Ayarlar", "Canlı"):
         at.sidebar.radio[0].set_value(page)
         at.run(timeout=15)
         assert not at.exception, f"{page} sayfasi hata verdi"
