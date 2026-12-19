@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 
 class SourceConfig(BaseModel):
@@ -85,6 +85,22 @@ class FightDetectorConfig(BaseModel):
     overlap_iou_threshold: float = Field(default=0.1, ge=0.0, le=1.0)
     verifier_weights: str | None = None
     verifier_threshold: float = Field(default=0.5, gt=0, le=1.0)
+    # "rule": kural tabanli cift dedektoru (+ istege bagli dogrulayici).
+    # "volume": takipten bagimsiz grup iskelet hacmi modeli (fight_volume.py).
+    mode: Literal["rule", "volume"] = "rule"
+    volume_weights: str | None = None
+    volume_threshold: float | None = Field(default=None, gt=0, lt=1.0)  # None: checkpoint'teki
+    volume_eval_interval_s: float = Field(default=0.5, gt=0)
+    volume_confirm_k: int = Field(default=2, gt=0)
+    volume_confirm_n: int = Field(default=3, gt=0)
+
+    @model_validator(mode="after")
+    def _volume_needs_weights(self) -> FightDetectorConfig:
+        if self.mode == "volume" and not self.volume_weights:
+            raise ValueError("fight.mode 'volume' icin fight.volume_weights gereklidir")
+        if self.volume_confirm_k > self.volume_confirm_n:
+            raise ValueError("fight.volume_confirm_k, volume_confirm_n'den buyuk olamaz")
+        return self
 
 
 class CrowdDetectorConfig(BaseModel):

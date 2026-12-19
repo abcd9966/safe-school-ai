@@ -29,12 +29,14 @@ from safeschool.analysis.detectors.climb import ClimbDetector
 from safeschool.analysis.detectors.crowd import CrowdDetector
 from safeschool.analysis.detectors.fall import FallDetector
 from safeschool.analysis.detectors.fight import FightDetector
+from safeschool.analysis.detectors.fight_volume import VolumeFightDetector
 from safeschool.analysis.detectors.intrusion import IntrusionDetector
 from safeschool.analysis.detectors.panic import PanicDetector
 from safeschool.analysis.detectors.smoke_fire import SmokeFireDetector
 from safeschool.analysis.detectors.unattended import UnattendedDetector
 from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
+from safeschool.analysis.fight_volume import VolumeFightClassifier
 from safeschool.analysis.pose_fight_classifier import TorchPoseFightVerifier
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.config import SafeSchoolConfig, SourceConfig
@@ -82,6 +84,41 @@ def _track_buffer_window_seconds(config: SafeSchoolConfig) -> float:
     )
 
 
+def build_fight_detector(
+    config: SafeSchoolConfig, fight_verifier: TorchPoseFightVerifier | None = None
+) -> BaseDetector:
+    """fight.mode'a gore kural tabanli ya da iskelet hacmi kavga dedektoru."""
+    fight_cfg = config.detectors.fight
+    if fight_cfg.mode == "volume":
+        assert fight_cfg.volume_weights is not None  # config dogrulamasi garanti eder
+        classifier = VolumeFightClassifier(fight_cfg.volume_weights, device=config.model.device)
+        threshold = (
+            fight_cfg.volume_threshold
+            if fight_cfg.volume_threshold is not None
+            else classifier.default_threshold
+        )
+        return VolumeFightDetector(
+            classifier=classifier,
+            threshold=threshold,
+            eval_interval_s=fight_cfg.volume_eval_interval_s,
+            confirm_k=fight_cfg.volume_confirm_k,
+            confirm_n=fight_cfg.volume_confirm_n,
+            critical_duration_s=fight_cfg.critical_duration_s,
+        )
+    return FightDetector(
+        proximity=fight_cfg.proximity,
+        wrist_speed=fight_cfg.wrist_speed,
+        min_duration_s=fight_cfg.min_duration_s,
+        window_s=fight_cfg.window_s,
+        keypoint_conf_threshold=config.model.keypoint_conf_threshold,
+        critical_duration_s=fight_cfg.critical_duration_s,
+        direction_cos_threshold=fight_cfg.direction_cos_threshold,
+        overlap_iou_threshold=fight_cfg.overlap_iou_threshold,
+        verifier=fight_verifier,
+        verifier_threshold=fight_cfg.verifier_threshold,
+    )
+
+
 def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetector]:
     conf_th = config.model.keypoint_conf_threshold
     zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
@@ -126,18 +163,7 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             bell_times=crowd_bell_times,
             bell_time_people_multiplier=config.detectors.crowd.bell_time_people_multiplier,
         ),
-        FightDetector(
-            proximity=fight_cfg.proximity,
-            wrist_speed=fight_cfg.wrist_speed,
-            min_duration_s=fight_cfg.min_duration_s,
-            window_s=fight_cfg.window_s,
-            keypoint_conf_threshold=conf_th,
-            critical_duration_s=fight_cfg.critical_duration_s,
-            direction_cos_threshold=fight_cfg.direction_cos_threshold,
-            overlap_iou_threshold=fight_cfg.overlap_iou_threshold,
-            verifier=fight_verifier,
-            verifier_threshold=fight_cfg.verifier_threshold,
-        ),
+        build_fight_detector(config, fight_verifier),
         ClimbDetector(
             zones=zones_for_camera,
             min_duration_s=config.detectors.climb.min_duration_s,

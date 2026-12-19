@@ -30,6 +30,7 @@ import csv
 import logging
 import pickle
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -38,7 +39,10 @@ import cv2
 
 from safeschool.alerts.manager import AlertManager
 from safeschool.alerts.models import EventCandidate, EventType
+from safeschool.analysis.detectors.base import BaseDetector
 from safeschool.analysis.detectors.fight import FightDetector
+from safeschool.analysis.detectors.fight_volume import VolumeFightDetector
+from safeschool.analysis.fight_volume import VolumeFightClassifier
 from safeschool.analysis.pose_fight_classifier import (
     PoseFightVerifierProtocol,
     TorchPoseFightVerifier,
@@ -170,6 +174,7 @@ def replay_video(
     detectors: dict[str, FightDetector],
     verifier: PoseFightVerifierProtocol | None,
     thresholds: list[float],
+    volume_factories: dict[str, Callable[[], BaseDetector]] | None = None,
 ) -> VideoResult:
     """Kayitli takip sonuclarini her kural ayari icin dedektor + alarm
     yoneticisinden gecirir. `detectors` anahtari ayar on ekidir."""
@@ -178,7 +183,9 @@ def replay_video(
     names = {
         prefix: setting_names(thresholds, verifier is not None, prefix) for prefix in detectors
     }
+    volume = {name: make() for name, make in (volume_factories or {}).items()}
     managers = {n: new_alert_manager(config) for ns in names.values() for n in ns}
+    managers.update({name: new_alert_manager(config) for name in volume})
     result.first_alarm_s = dict.fromkeys(managers)
     buffer = TrackBuffer(
         window_seconds=max(10.0, window_s * 2),
@@ -205,6 +212,12 @@ def replay_video(
                     result.first_alarm_s[name] is None
                 ):
                     result.first_alarm_s[name] = now
+        for name, det in volume.items():
+            events = managers[name].process(det.evaluate(tracks, "eval", now), now=now)
+            if any(e.event_type == EventType.FIGHT for e in events) and (
+                result.first_alarm_s[name] is None
+            ):
+                result.first_alarm_s[name] = now
     return result
 
 
@@ -308,6 +321,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--rule-grid", type=parse_rule, nargs="+", default=None,
         help="Birden fazla 'yakinlik,bilek_hizi,min_sure' kural ayari (tek kosuda)",
     )
+    ap.add_argument("--volume-weights", default=None, help="Iskelet hacmi modeli (.pt)")
+    ap.add_argument(
+        "--volume-thresholds", type=float, nargs="+", default=None,
+        help="Hacim modeli esikleri (verilmezse checkpoint'teki dev esigi)",
+    )
     ap.add_argument("--save-tracks", default=None, help="Takip sonuclarini pickle'a yaz")
     ap.add_argument("--load-tracks", default=None, help="Video yerine kayitli takipten olc")
     ap.add_argument("--output-csv", default="outputs/fight_video_eval.csv")
@@ -351,6 +369,20 @@ def main(argv: list[str] | None = None) -> int:
     names = [
         n for prefix in detectors for n in setting_names(thresholds, verifier is not None, prefix)
     ]
+    volume_factories: dict[str, Callable[[], BaseDetector]] = {}
+    if args.volume_weights:
+        clf = VolumeFightClassifier(args.volume_weights, device=args.device)
+        fc = config.detectors.fight
+        for thr in args.volume_thresholds or [clf.default_threshold]:
+            volume_factories[f"hacim@{thr:g}"] = (
+                lambda thr=thr: VolumeFightDetector(
+                    classifier=clf, threshold=thr,
+                    eval_interval_s=fc.volume_eval_interval_s,
+                    confirm_k=fc.volume_confirm_k, confirm_n=fc.volume_confirm_n,
+                    critical_duration_s=fc.critical_duration_s,
+                )
+            )
+        names += list(volume_factories)
 
     if not args.load_tracks and not args.dataset_dir:
         raise SystemExit("--dataset-dir veya --load-tracks gereklidir")
@@ -378,7 +410,9 @@ def main(argv: list[str] | None = None) -> int:
             logger.info("Takip sonuclari kaydedildi: %s", args.save_tracks)
 
     results = [
-        replay_video(path, label, frames, config, detectors, verifier, thresholds)
+        replay_video(
+            path, label, frames, config, detectors, verifier, thresholds, volume_factories
+        )
         for path, label, frames in tracked
     ]
 
