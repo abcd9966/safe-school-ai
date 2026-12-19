@@ -128,15 +128,21 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
     crowd_bell_times = list(config.detectors.crowd.bell_times) + break_times
     panic_bell_times = list(config.detectors.panic.bell_times) + break_times
     fight_cfg = config.detectors.fight
-    fight_verifier = (
-        TorchPoseFightVerifier(
-            weights=fight_cfg.verifier_weights,
-            device=config.model.device,
-            min_confidence=conf_th,
-        )
-        if fight_cfg.verifier_weights is not None
-        else None
-    )
+    fight_verifier = None
+    if fight_cfg.verifier_weights is not None:
+        if Path(fight_cfg.verifier_weights).is_file():
+            fight_verifier = TorchPoseFightVerifier(
+                weights=fight_cfg.verifier_weights,
+                device=config.model.device,
+                min_confidence=conf_th,
+            )
+        else:
+            # Agirlik dosyasi git'e girmez; yoksa sistem yine calisir ama
+            # kavga yalnizca kuralla aranir (daha fazla yanlis alarm).
+            logger.warning(
+                "Kavga dogrulayicisi bulunamadi (%s); kavga yalnizca kuralla aranacak.",
+                fight_cfg.verifier_weights,
+            )
     return [
         IntrusionDetector(
             zones=zones_for_camera,

@@ -419,3 +419,17 @@ def test_build_detectors_merges_break_times_into_crowd_and_panic(tmp_path: Path)
     panic = next(d for d in detectors if isinstance(d, PanicDetector))
     assert "10:00-10:15" in crowd._bell_times
     assert "10:00-10:15" in panic._bell_times
+
+
+def test_missing_fight_verifier_falls_back_to_rule_only(tmp_path: Path) -> None:
+    """Dogrulayici agirligi git'e girmez; dosya yoksa sistem baslamali ve
+    kavga yalnizca kuralla aranmali."""
+    from safeschool.analysis.detectors.fight import FightDetector
+
+    overrides = tmp_path / "overrides.yaml"
+    overrides.write_text(
+        "detectors:\n  fight:\n    verifier_weights: yok/boyle_bir_dosya.pt\n", encoding="utf-8"
+    )
+    config = load_config("configs/default.yaml", overrides_path=overrides)
+    fight = next(d for d in build_detectors(config, "bahce_1") if isinstance(d, FightDetector))
+    assert fight._verifier is None

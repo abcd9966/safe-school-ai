@@ -575,8 +575,8 @@ MEASURED = {
     "fall": "UR Fall gerçek video: yakalama <b>%100</b>, kesinlik <b>%100</b>, "
     "gecikme <b>3,55 sn</b>",
     "intrusion": "UR Fall gerçek video: yakalama <b>%100</b>, gecikme <b>3,83 sn</b>",
-    "fight": "RWF-2000 (400 video), iskelet doğrulayıcısı: yakalama <b>%79,5</b>, "
-    "kesinlik <b>%85,0</b>",
+    "fight": "RWF-2000 (400 video), kural + doğrulayıcı tam yol: yakalama <b>%72,0</b>, "
+    "kesinlik <b>%83,2</b>, yanlış alarm <b>%14,5</b>",
     "weapon": "10.345 ayrılmış el kırpıntısı, eşik 0,36: yakalama <b>%86,0</b>, "
     "yanlış alarm <b>%4,7</b>",
     "smoke": "14.297 FASDD_CV test görüntüsü, eşik 0,40: alarm <b>%97,0</b>, "
@@ -628,7 +628,7 @@ def render_system_page() -> None:
         ("Düşme ve yerde hareketsizlik", "Gövde açısı, kalça düşüşü, hareketsizlik süresi",
          "AÇIK", on, MEASURED["fall"]),
         ("Kavga / itişme",
-         "Kural: yakınlık + hızlı bilek hareketi · doğrulayıcı "
+         "Gevşek kural aday üretir, iskelet doğrulayıcısı karar verir · doğrulayıcı "
          + ("açık" if fight_on else "kapalı"),
          "AÇIK" if fight_on else "KURAL", on if fight_on else part, MEASURED["fight"]),
         ("Yasak bölgeye giriş", f"Ayak noktası poligon içinde · {zones} bölge",

@@ -40,17 +40,25 @@ detectors:
     height_collapse_ratio: 0.5
     immobile_max_displacement: 0.15
   fight:
-    proximity: 0.8
-    wrist_speed: 2.5
-    min_duration_s: 1.5
+    # Gevsetilmis kural (aday uretici) + iskelet dogrulayicisi (karar).
+    # Esikler RWF-2000 TRAIN takip sonuclarinda secildi (olcut: yanlis alarm
+    # <= %15 iken en yuksek yakalama); RWF val'de bir kez olculdu:
+    # R %72.0 / P %83.2 / yanlis alarm %14.5 (video duzeyi, tam sistem yolu).
+    # Eski degerler (0.8 / 2.5 / 1.5) gercek videoda %1 yakaliyordu.
+    mode: rule
+    proximity: 1.5
+    wrist_speed: 0.5
+    min_duration_s: 0.5
     window_s: 3.0
     critical_duration_s: 5.0
     direction_cos_threshold: 0.3
     overlap_iou_threshold: 0.1
-    # Yalnizca keypoint dizisi uzerinde calisan ikincil kavga dogrulayicisi
-    # (egitilmis RWF-2000 iskelet modeli saglanana kadar null ile kapalidir).
-    verifier_weights: null
-    verifier_threshold: 0.5
+    # Agirlik dosyasi git'e girmez; yoksa sistem uyari verip yalnizca kuralla calisir.
+    verifier_weights: runs/fight_pose/best.pt
+    verifier_threshold: 0.85
+    # Alternatif: takipten bagimsiz iskelet hacmi modeli (mode: volume).
+    # RWF val: esik 0.89'da R %59.0 / P %83.7 / yanlis alarm %11.5.
+    volume_weights: null
   crowd:
     min_people: 8
     radius: 1.5
