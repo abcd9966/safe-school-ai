@@ -179,7 +179,7 @@ def test_ws_alerts_streams_new_event(client: TestClient) -> None:
     app = client.app
     repository: Repository = app.state.repository
 
-    with client.websocket_connect("/ws/alerts") as websocket:
+    with client.websocket_connect("/ws/alerts", headers=_auth_headers()) as websocket:
         repository.create_event(_event(), snapshot_path=None, created_at=100.0)
         message = websocket.receive_json()
         assert message["event_type"] == "FALL"
@@ -205,3 +205,70 @@ def test_app_factory_defaults_when_env_missing(
     monkeypatch.chdir(tmp_path)  # varsayilan "safeschool.db" proje kokunu kirletmesin
     app = app_factory()
     assert isinstance(app.state.repository, Repository)
+
+
+ADMIN_KEY = "test-admin-key"
+
+
+def _add_admin(client: TestClient) -> dict[str, str]:
+    repository: Repository = client.app.state.repository
+    repository.create_user("admin1", role="admin", api_key_hash=hash_api_key(ADMIN_KEY))
+    return {"X-API-Key": ADMIN_KEY}
+
+
+def test_ws_alerts_rejects_missing_or_invalid_key(client: TestClient) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    for url in ("/ws/alerts", "/ws/alerts?api_key=yanlis"):
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect(url) as websocket:
+                websocket.receive_json()
+        assert exc_info.value.code == 1008
+
+
+def test_ws_alerts_accepts_query_param_key(client: TestClient) -> None:
+    repository: Repository = client.app.state.repository
+    with client.websocket_connect(f"/ws/alerts?api_key={OPERATOR_KEY}") as websocket:
+        repository.create_event(_event(), snapshot_path=None, created_at=100.0)
+        assert websocket.receive_json()["event_type"] == "FALL"
+
+
+def test_operator_cannot_manage_users(client: TestClient) -> None:
+    assert client.get("/users", headers=_auth_headers()).status_code == 403
+    response = client.post("/users", json={"username": "x"}, headers=_auth_headers())
+    assert response.status_code == 403
+
+
+def test_admin_creates_user_and_new_key_works(client: TestClient) -> None:
+    admin_headers = _add_admin(client)
+
+    response = client.post(
+        "/users", json={"username": "operator2", "role": "operator"}, headers=admin_headers
+    )
+    assert response.status_code == 201
+    new_key = response.json()["api_key"]
+
+    assert client.get("/events", headers={"X-API-Key": new_key}).status_code == 200
+    names = [u["username"] for u in client.get("/users", headers=admin_headers).json()]
+    assert "operator2" in names
+    assert "api_key" not in client.get("/users", headers=admin_headers).json()[0]
+
+    duplicate = client.post("/users", json={"username": "operator2"}, headers=admin_headers)
+    assert duplicate.status_code == 409
+
+
+def test_unknown_role_is_denied_everywhere(client: TestClient) -> None:
+    repository: Repository = client.app.state.repository
+    repository.create_user("garip", role="misafir", api_key_hash=hash_api_key("garip-key"))
+    assert client.get("/events", headers={"X-API-Key": "garip-key"}).status_code == 403
+
+
+def test_admin_can_use_operator_endpoints(client: TestClient) -> None:
+    assert client.get("/events", headers=_add_admin(client)).status_code == 200
+
+
+def test_require_role_rejects_unknown_role_names() -> None:
+    from safeschool.api.auth import require_role
+
+    with pytest.raises(ValueError):
+        require_role("superuser")

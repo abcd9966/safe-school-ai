@@ -259,3 +259,62 @@ def test_active_event_severity_escalates_monotonically() -> None:
         now=float(CONFIRM_K + 1),
     )
     assert event.severity == Severity.CRITICAL
+
+
+def _per_type_manager(rules: dict) -> AlertManager:
+    return AlertManager(
+        confirm_k=CONFIRM_K,
+        confirm_n=CONFIRM_N,
+        cooldown_s=COOLDOWN_S,
+        timeout_min=TIMEOUT_MIN,
+        per_type=rules,
+    )
+
+
+def test_per_type_rule_overrides_global_k_of_n() -> None:
+    from safeschool.alerts.manager import ConfirmRule
+
+    manager = _per_type_manager({EventType.WEAPON: ConfirmRule(confirm_k=1, confirm_n=1)})
+
+    weapon_events = manager.process([_candidate(event_type=EventType.WEAPON)], now=0.0)
+    fall_events = manager.process([_candidate(event_type=EventType.FALL, track_ids=(2,))], now=0.0)
+
+    assert len(weapon_events) == 1
+    assert fall_events == []  # FALL global 3-of-5 kuralina tabi
+
+
+def test_min_duration_delays_confirmation_until_sustained() -> None:
+    from safeschool.alerts.manager import ConfirmRule
+
+    manager = _per_type_manager(
+        {EventType.SMOKE_FIRE: ConfirmRule(confirm_k=3, confirm_n=5, min_duration_s=2.0)}
+    )
+    smoke = [_candidate(event_type=EventType.SMOKE_FIRE, track_ids=())]
+
+    created = []
+    for t in (0.0, 0.1, 0.2, 1.0, 1.9):
+        created += manager.process(smoke, now=t)
+    assert created == []  # k-of-n gecildi ama sureklilik 2 sn'den kisa
+
+    assert len(manager.process(smoke, now=2.0)) == 1
+
+
+def test_per_type_rule_rejects_invalid_values() -> None:
+    from safeschool.alerts.manager import ConfirmRule
+
+    with pytest.raises(ValueError):
+        ConfirmRule(confirm_k=4, confirm_n=2)
+    with pytest.raises(ValueError):
+        ConfirmRule(confirm_k=1, confirm_n=2, min_duration_s=-1.0)
+
+
+def test_config_per_type_is_wired_into_alert_manager() -> None:
+    from safeschool.config import load_config
+    from safeschool.pipeline import build_alert_manager
+
+    config = load_config("configs/default.yaml")
+    assert EventType.SMOKE_FIRE in config.alerts.per_type
+    manager = build_alert_manager(config)
+    smoke = [_candidate(event_type=EventType.SMOKE_FIRE, track_ids=())]
+    early = [e for t in (0.0, 0.1, 0.2) for e in manager.process(smoke, now=t)]
+    assert early == []

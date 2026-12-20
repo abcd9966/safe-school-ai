@@ -113,3 +113,21 @@ def test_double_start_raises(monkeypatch: pytest.MonkeyPatch) -> None:
             source.start()
     finally:
         source.stop()
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected_is_file"),
+    [
+        (0, False),
+        ("rtsp://kamera/akis", False),
+        ("http://192.168.1.10:8080/stream", False),
+        ("HTTPS://kamera/mjpeg", False),
+        ("rtmp://sunucu/canli", False),
+        ("udp://@:1234", False),
+        ("data/samples/fall.mp4", True),
+    ],
+)
+def test_is_file_uri_classifies_live_streams(uri: str | int, expected_is_file: bool) -> None:
+    from safeschool.ingest.video_source import _is_file_uri
+
+    assert _is_file_uri(uri) is expected_is_file

@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from safeschool.api.routes import events as events_routes
 from safeschool.api.routes import health as health_routes
+from safeschool.api.routes import users as users_routes
 from safeschool.api.routes import ws as ws_routes
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
@@ -26,6 +27,7 @@ def create_app(db_path: str) -> FastAPI:
     app.include_router(health_routes.router)
     app.include_router(events_routes.router)
     app.include_router(ws_routes.router)
+    app.include_router(users_routes.router)
     return app
 
 

@@ -12,6 +12,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from safeschool.alerts.models import EventType
+
 
 class SourceConfig(BaseModel):
     id: str
@@ -212,11 +214,28 @@ class DetectorsConfig(BaseModel):
     unattended: UnattendedDetectorConfig
 
 
+class ConfirmRuleConfig(BaseModel):
+    """Olay turune ozel zamansal dogrulama kurali (alerts.per_type.<TUR>)."""
+
+    confirm_k: int = Field(gt=0)
+    confirm_n: int = Field(gt=0)
+    min_duration_s: float = Field(default=0.0, ge=0)
+
+    @model_validator(mode="after")
+    def _k_not_greater_than_n(self) -> ConfirmRuleConfig:
+        if self.confirm_k > self.confirm_n:
+            raise ValueError("per_type: confirm_k, confirm_n'den buyuk olamaz")
+        return self
+
+
 class AlertsConfig(BaseModel):
     confirm_k: int = Field(gt=0)
     confirm_n: int = Field(gt=0)
     cooldown_s: float = Field(ge=0)
     timeout_min: float = Field(gt=0)
+    # Anahtarlar EventType degerleri (FALL, SMOKE_FIRE...). Tanimsiz turler
+    # global confirm_k/confirm_n kuralini kullanir.
+    per_type: dict[EventType, ConfirmRuleConfig] = Field(default_factory=dict)
 
     @field_validator("confirm_n")
     @classmethod

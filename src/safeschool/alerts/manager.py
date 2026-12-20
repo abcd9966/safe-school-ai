@@ -7,6 +7,10 @@ Sorumluluklar (CLAUDE.md Bolum 4):
   yeni bir `Event` ancak `cooldown_s`den uzun bir sessizlik sonrasi
   olusturulur.
 - Durum makinesi ve zaman asimi.
+- Olay turune ozel onay kurali (`ConfirmRule`): hizli olaylar (FALL, WEAPON)
+  kisa pencereyle, birkac saniyelik sureklilik isteyen olaylar (SMOKE_FIRE,
+  CLIMB) `min_duration_s` ile onaylanabilir. Tanimsiz turler global k-of-n
+  kuralini kullanir.
 
 Dedektorler (Faz 3) sureklilik suresince HER degerlendirmede aday uretir;
 "tek bir karelik gurultu" (bir kerelik aday) boylece k-of-n esigini
@@ -16,7 +20,7 @@ gecemez ve alarm uretmez.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from safeschool.alerts.models import Event, EventCandidate, EventStatus, EventType, Severity
@@ -67,28 +71,51 @@ def _candidate_key(candidate: EventCandidate) -> Key:
     )
 
 
+@dataclass(frozen=True)
+class ConfirmRule:
+    """Bir olay turu icin zamansal dogrulama kurali.
+
+    Son `confirm_n` degerlendirmenin en az `confirm_k` tanesinde aday olmali
+    VE ilk adaydan bu yana en az `min_duration_s` gecmis olmalidir.
+    """
+
+    confirm_k: int
+    confirm_n: int
+    min_duration_s: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.confirm_k <= 0 or self.confirm_n <= 0:
+            raise ValueError("confirm_k ve confirm_n sifirdan buyuk olmalidir")
+        if self.confirm_k > self.confirm_n:
+            raise ValueError("confirm_k, confirm_n'den buyuk olamaz")
+        if self.min_duration_s < 0:
+            raise ValueError("min_duration_s negatif olamaz")
+
+
 @dataclass
 class _TrackingState:
     window: deque[bool] = field(default_factory=deque)
     event: Event | None = None
     last_candidate_at: float | None = None
+    first_candidate_at: float | None = None
 
 
 class AlertManager:
     def __init__(
-        self, confirm_k: int, confirm_n: int, cooldown_s: float, timeout_min: float
+        self,
+        confirm_k: int,
+        confirm_n: int,
+        cooldown_s: float,
+        timeout_min: float,
+        per_type: Mapping[EventType, ConfirmRule] | None = None,
     ) -> None:
-        if confirm_k <= 0 or confirm_n <= 0:
-            raise ValueError("confirm_k ve confirm_n sifirdan buyuk olmalidir")
-        if confirm_k > confirm_n:
-            raise ValueError("confirm_k, confirm_n'den buyuk olamaz")
+        self._default_rule = ConfirmRule(confirm_k=confirm_k, confirm_n=confirm_n)
         if cooldown_s < 0:
             raise ValueError("cooldown_s negatif olamaz")
         if timeout_min <= 0:
             raise ValueError("timeout_min sifirdan buyuk olmalidir")
 
-        self._confirm_k = confirm_k
-        self._confirm_n = confirm_n
+        self._per_type: dict[EventType, ConfirmRule] = dict(per_type or {})
         self._cooldown_s = cooldown_s
         self._timeout_s = timeout_min * 60.0
         self._states: dict[Key, _TrackingState] = {}
@@ -107,7 +134,7 @@ class AlertManager:
         for key, state in self._states.items():
             present = key in by_key
             state.window.append(present)
-            while len(state.window) > self._confirm_n:
+            while len(state.window) > self._rule_for(key[1]).confirm_n:
                 state.window.popleft()
             if present:
                 state.last_candidate_at = now
@@ -115,7 +142,7 @@ class AlertManager:
         # 2) Ilk kez gorulen key'ler icin yeni takip durumu olustur.
         for key in by_key:
             if key not in self._states:
-                state = _TrackingState(last_candidate_at=now)
+                state = _TrackingState(last_candidate_at=now, first_candidate_at=now)
                 state.window.append(True)
                 self._states[key] = state
 
@@ -130,13 +157,23 @@ class AlertManager:
                 if _SEVERITY_RANK[candidate.severity] > _SEVERITY_RANK[state.event.severity]:
                     state.event.severity = candidate.severity
                 continue
-            if sum(state.window) >= self._confirm_k:
+            if self._is_confirmed(state, candidate.event_type, now):
                 event = self._create_event(candidate, now)
                 state.event = event
                 new_events.append(event)
 
         self._prune_stale(now)
         return new_events
+
+    def _rule_for(self, event_type: EventType) -> ConfirmRule:
+        return self._per_type.get(event_type, self._default_rule)
+
+    def _is_confirmed(self, state: _TrackingState, event_type: EventType, now: float) -> bool:
+        rule = self._rule_for(event_type)
+        if sum(state.window) < rule.confirm_k:
+            return False
+        first = state.first_candidate_at if state.first_candidate_at is not None else now
+        return (now - first) >= rule.min_duration_s
 
     def _create_event(self, candidate: EventCandidate, now: float) -> Event:
         event = Event(

@@ -124,6 +124,10 @@ class Repository:
             session.refresh(record)
             return record.id
 
+    def list_users(self) -> list[UserRecord]:
+        with self._session_factory() as session:
+            return session.query(UserRecord).order_by(UserRecord.id).all()
+
     def get_user_by_username(self, username: str) -> UserRecord | None:
         with self._session_factory() as session:
             return session.query(UserRecord).filter(UserRecord.username == username).first()

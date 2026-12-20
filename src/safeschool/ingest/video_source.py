@@ -31,9 +31,13 @@ class Frame:
     index: int
 
 
+_LIVE_STREAM_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://", "rtmp://", "udp://", "tcp://")
+
+
 def _is_file_uri(uri: str | int) -> bool:
-    """Webcam index (int) veya rtsp:// URI'si canli kaynak, aksi halde dosyadir."""
-    return isinstance(uri, str) and not uri.lower().startswith("rtsp://")
+    """Webcam index (int) veya ag akisi (rtsp/http MJPEG/rtmp/udp...) canli
+    kaynaktir; diger string'ler yerel dosya kabul edilir."""
+    return isinstance(uri, str) and not uri.lower().startswith(_LIVE_STREAM_SCHEMES)
 
 
 def _open_capture(uri: str | int) -> cv2.VideoCapture:

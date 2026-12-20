@@ -50,6 +50,7 @@ from safeschool.analysis.pose_fight_classifier import (
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.config import SafeSchoolConfig, load_config
 from safeschool.logging_setup import setup_logging
+from safeschool.pipeline import build_alert_manager
 from safeschool.vision.tracker import PoseTracker
 
 logger = logging.getLogger(__name__)
@@ -121,13 +122,7 @@ def build_fight_detector(config: SafeSchoolConfig, overrides: dict[str, float]) 
 
 
 def new_alert_manager(config: SafeSchoolConfig) -> AlertManager:
-    a = config.alerts
-    return AlertManager(
-        confirm_k=a.confirm_k,
-        confirm_n=a.confirm_n,
-        cooldown_s=a.cooldown_s,
-        timeout_min=a.timeout_min,
-    )
+    return build_alert_manager(config)
 
 
 Frames = list[tuple[float, list[Any]]]

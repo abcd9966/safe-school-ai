@@ -74,3 +74,35 @@ class YoloObjectDetector:
                 )
             )
         return detections
+
+
+class FrameCachedObjectDetector:
+    """Ayni kare icin `detect()` sonucunu bellekte tutan sarmalayici.
+
+    VEHICLE ve UNATTENDED ayni COCO modelini kullanir; bu sarmalayici sayesinde
+    kare basina model yalnizca bir kez calisir. Onbellek anahtari karenin
+    nesne kimligidir; son kareye referans tutuldugu icin `id()` yeniden
+    kullanimi sorun olmaz.
+    """
+
+    def __init__(self, inner: ObjectDetectorProtocol) -> None:
+        self._inner = inner
+        self._last_frame: np.ndarray | None = None
+        self._last_detections: list[ObjectDetection] = []
+
+    def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
+        if self._last_frame is not frame_image:
+            self._last_detections = self._inner.detect(frame_image)
+            self._last_frame = frame_image
+        return list(self._last_detections)
+
+
+class ConfidenceFilteredDetector:
+    """Paylasilan dedektorun ciktisini tuketicinin kendi guven esigine gore suzer."""
+
+    def __init__(self, inner: ObjectDetectorProtocol, conf: float) -> None:
+        self._inner = inner
+        self._conf = conf
+
+    def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
+        return [d for d in self._inner.detect(frame_image) if d.confidence >= self._conf]

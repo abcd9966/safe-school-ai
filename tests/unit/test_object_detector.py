@@ -108,3 +108,74 @@ def test_detect_returns_empty_for_empty_image_without_calling_model(
     fake = _FakeYOLO.last_instance
     assert fake is not None
     assert fake.predict_calls == []
+
+
+class _CountingDetector:
+    def __init__(self, detections: list[ObjectDetection]) -> None:
+        self.calls = 0
+        self._detections = detections
+
+    def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
+        self.calls += 1
+        return list(self._detections)
+
+
+def _det(label: str, conf: float) -> ObjectDetection:
+    return ObjectDetection(label=label, confidence=conf, x1=0, y1=0, x2=10, y2=10)
+
+
+def test_frame_cache_runs_model_once_per_frame() -> None:
+    from safeschool.vision.object_detector import FrameCachedObjectDetector
+
+    inner = _CountingDetector([_det("car", 0.9)])
+    cached = FrameCachedObjectDetector(inner)
+    frame_a = np.zeros((4, 4, 3), dtype=np.uint8)
+    frame_b = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    cached.detect(frame_a)
+    cached.detect(frame_a)
+    assert inner.calls == 1
+    cached.detect(frame_b)
+    assert inner.calls == 2
+
+
+def test_confidence_filter_applies_consumer_threshold() -> None:
+    from safeschool.vision.object_detector import ConfidenceFilteredDetector
+
+    inner = _CountingDetector([_det("car", 0.3), _det("backpack", 0.6)])
+    filtered = ConfidenceFilteredDetector(inner, conf=0.5)
+    assert [d.label for d in filtered.detect(np.zeros((4, 4, 3)))] == ["backpack"]
+
+
+def test_pipeline_shares_one_yolo_for_vehicle_and_unattended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from safeschool import pipeline as pipeline_module
+    from safeschool.config import load_config
+
+    created: list[tuple[str, float]] = []
+
+    class _FakeYoloObjectDetector:
+        def __init__(self, weights: str, conf: float, device: str) -> None:
+            created.append((weights, conf))
+
+        def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
+            return []
+
+    monkeypatch.setattr(pipeline_module, "YoloObjectDetector", _FakeYoloObjectDetector)
+    config = load_config("configs/default.yaml")
+    camera_id = config.zones[0].camera_id
+
+    vehicle, unattended = pipeline_module.build_object_detectors(config, camera_id)
+
+    assert vehicle is not None and unattended is not None
+    assert len(created) == 1
+    assert created[0][1] == min(config.detectors.vehicle.conf, config.detectors.unattended.conf)
+
+
+def test_pipeline_builds_no_object_model_without_zones() -> None:
+    from safeschool import pipeline as pipeline_module
+    from safeschool.config import load_config
+
+    config = load_config("configs/default.yaml")
+    assert pipeline_module.build_object_detectors(config, "kamera_yok") == (None, None)

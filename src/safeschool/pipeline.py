@@ -22,7 +22,7 @@ from typing import Protocol
 import cv2
 import numpy as np
 
-from safeschool.alerts.manager import AlertManager
+from safeschool.alerts.manager import AlertManager, ConfirmRule
 from safeschool.alerts.models import Event
 from safeschool.analysis.detectors.base import BaseDetector
 from safeschool.analysis.detectors.climb import ClimbDetector
@@ -43,7 +43,12 @@ from safeschool.config import SafeSchoolConfig, SourceConfig
 from safeschool.ingest.video_source import Frame, VideoSource
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
-from safeschool.vision.object_detector import YoloObjectDetector
+from safeschool.vision.object_detector import (
+    ConfidenceFilteredDetector,
+    FrameCachedObjectDetector,
+    ObjectDetectorProtocol,
+    YoloObjectDetector,
+)
 from safeschool.vision.pose_detector import PersonObservation
 from safeschool.vision.smoke_fire_detector import YoloSmokeFireDetector
 from safeschool.vision.tracker import PoseTracker
@@ -189,6 +194,25 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
     ]
 
 
+def build_alert_manager(config: SafeSchoolConfig) -> AlertManager:
+    """Config'teki global ve olay turune ozel onay kurallariyla AlertManager kurar."""
+    alerts = config.alerts
+    return AlertManager(
+        confirm_k=alerts.confirm_k,
+        confirm_n=alerts.confirm_n,
+        cooldown_s=alerts.cooldown_s,
+        timeout_min=alerts.timeout_min,
+        per_type={
+            event_type: ConfirmRule(
+                confirm_k=rule.confirm_k,
+                confirm_n=rule.confirm_n,
+                min_duration_s=rule.min_duration_s,
+            )
+            for event_type, rule in alerts.per_type.items()
+        },
+    )
+
+
 def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDetector | None:
     """WEAPON modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2.1):
     yalnizca bir model agirligi tanimliysa VE bu kamera
@@ -226,7 +250,49 @@ def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | N
     )
 
 
-def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleDetector | None:
+def build_object_detectors(
+    config: SafeSchoolConfig, camera_id: str
+) -> tuple[ObjectDetectorProtocol | None, ObjectDetectorProtocol | None]:
+    """VEHICLE ve UNATTENDED icin (vehicle, unattended) nesne dedektorlerini kurar.
+
+    Iki modul ayni agirligi kullaniyorsa tek bir YOLO ornegi, dusuk olan
+    guven esigiyle yuklenir; kare basina tek `predict()` sonucu paylasilir
+    ve her modul kendi esigiyle suzer. Bolge yoksa hicbiri kurulmaz."""
+    if not any(zone.camera_id == camera_id for zone in config.zones):
+        return None, None
+
+    vehicle_config = config.detectors.vehicle
+    unattended_config = config.detectors.unattended
+    device = config.model.device
+
+    if vehicle_config.model_weights == unattended_config.model_weights:
+        shared = FrameCachedObjectDetector(
+            YoloObjectDetector(
+                weights=vehicle_config.model_weights,
+                conf=min(vehicle_config.conf, unattended_config.conf),
+                device=device,
+            )
+        )
+        return (
+            ConfidenceFilteredDetector(shared, vehicle_config.conf),
+            ConfidenceFilteredDetector(shared, unattended_config.conf),
+        )
+
+    return (
+        YoloObjectDetector(
+            weights=vehicle_config.model_weights, conf=vehicle_config.conf, device=device
+        ),
+        YoloObjectDetector(
+            weights=unattended_config.model_weights, conf=unattended_config.conf, device=device
+        ),
+    )
+
+
+def build_vehicle_detector(
+    config: SafeSchoolConfig,
+    camera_id: str,
+    object_detector: ObjectDetectorProtocol | None = None,
+) -> VehicleDetector | None:
     """VEHICLE, bu kamera icin tanimli bolge yoksa kurulmaz (gereksiz
     YOLO modeli yuklenmez)."""
     zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
@@ -235,7 +301,8 @@ def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleD
 
     vehicle_config = config.detectors.vehicle
     return VehicleDetector(
-        detector=YoloObjectDetector(
+        detector=object_detector
+        or YoloObjectDetector(
             weights=vehicle_config.model_weights,
             conf=vehicle_config.conf,
             device=config.model.device,
@@ -246,7 +313,9 @@ def build_vehicle_detector(config: SafeSchoolConfig, camera_id: str) -> VehicleD
 
 
 def build_unattended_detector(
-    config: SafeSchoolConfig, camera_id: str
+    config: SafeSchoolConfig,
+    camera_id: str,
+    object_detector: ObjectDetectorProtocol | None = None,
 ) -> UnattendedDetector | None:
     """UNATTENDED, bu kamera icin tanimli bolge yoksa kurulmaz (CLAUDE.md:
     yalnizca secili bolgelerde calisir)."""
@@ -256,7 +325,8 @@ def build_unattended_detector(
 
     unattended_config = config.detectors.unattended
     return UnattendedDetector(
-        detector=YoloObjectDetector(
+        detector=object_detector
+        or YoloObjectDetector(
             weights=unattended_config.model_weights,
             conf=unattended_config.conf,
             device=config.model.device,
@@ -335,6 +405,7 @@ class Pipeline:
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
     ) -> Pipeline:
+        vehicle_objects, unattended_objects = build_object_detectors(config, source.id)
         return cls(
             video_source=VideoSource(source.uri, max_fps=source.max_fps),
             tracker=PoseTracker(
@@ -350,18 +421,15 @@ class Pipeline:
                 min_confidence=config.model.keypoint_conf_threshold,
             ),
             detectors=build_detectors(config, source.id),
-            alert_manager=AlertManager(
-                confirm_k=config.alerts.confirm_k,
-                confirm_n=config.alerts.confirm_n,
-                cooldown_s=config.alerts.cooldown_s,
-                timeout_min=config.alerts.timeout_min,
-            ),
+            alert_manager=build_alert_manager(config),
             repository=Repository(create_session_factory(db_path)),
             camera_id=source.id,
             snapshot_dir=Path(snapshot_dir),
             weapon_detector=build_weapon_detector(config, source.id),
-            vehicle_detector=build_vehicle_detector(config, source.id),
-            unattended_detector=build_unattended_detector(config, source.id),
+            vehicle_detector=build_vehicle_detector(config, source.id, vehicle_objects),
+            unattended_detector=build_unattended_detector(
+                config, source.id, unattended_objects
+            ),
             smoke_fire_detector=build_smoke_fire_detector(config),
             frame_observer=frame_observer,
         )

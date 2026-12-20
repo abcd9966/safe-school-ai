@@ -2,9 +2,28 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from safeschool.alerts.models import EventStatus
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    username: str
+    role: str
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    role: Literal["operator", "admin"] = "operator"
+
+
+class UserCreatedOut(UserOut):
+    # Anahtar yalnizca bu yanitta bir kez gosterilir; DB'de yalnizca hash'i durur.
+    api_key: str
 
 
 class HealthOut(BaseModel):

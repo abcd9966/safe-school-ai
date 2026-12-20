@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 
 from safeschool.alerts.manager import is_valid_transition
 from safeschool.alerts.models import EventStatus
-from safeschool.api.auth import AuthenticatedUser, get_current_user, get_repository
+from safeschool.api.auth import AuthenticatedUser, get_repository, require_operator
 from safeschool.api.schemas import EventOut, EventStatusUpdate
 from safeschool.storage.repository import Repository
 
@@ -28,7 +28,7 @@ def list_events(
     camera_id: str | None = None,
     since: float | None = None,
     until: float | None = None,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(require_operator),
     repo: Repository = Depends(get_repository),
 ) -> list[EventOut]:
     records = repo.list_events(
@@ -45,7 +45,7 @@ def list_events(
 @router.get("/events/{event_id}", response_model=EventOut)
 def get_event(
     event_id: int,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(require_operator),
     repo: Repository = Depends(get_repository),
 ) -> EventOut:
     record = repo.get_event(event_id)
@@ -62,7 +62,7 @@ def get_event(
 def update_event_status(
     event_id: int,
     payload: EventStatusUpdate,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(require_operator),
     repo: Repository = Depends(get_repository),
 ) -> EventOut:
     record = repo.get_event(event_id)
@@ -92,7 +92,7 @@ def update_event_status(
 @router.get("/events/{event_id}/snapshot")
 def get_snapshot(
     event_id: int,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(require_operator),
     repo: Repository = Depends(get_repository),
 ) -> FileResponse:
     record = repo.get_event(event_id)

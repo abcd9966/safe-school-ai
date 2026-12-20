@@ -116,6 +116,10 @@ alerts:
   confirm_n: 5
   cooldown_s: 30
   timeout_min: 15
+  # Olay turune ozel onay kurali; tanimsiz turler yukaridaki global k-of-n'i kullanir.
+  # SMOKE_FIRE: CLAUDE.md 12.1 "birkac saniyelik sureklilik" ister.
+  per_type:
+    SMOKE_FIRE: {confirm_k: 3, confirm_n: 5, min_duration_s: 2.0}
 
 privacy:
   blur_strength: 35

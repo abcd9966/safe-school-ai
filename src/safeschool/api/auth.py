@@ -7,11 +7,16 @@ sutununda tutulur ve gelen istegin anahtari hash'lenip karsilastirilir.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from safeschool.storage.repository import Repository
+
+ROLE_OPERATOR = "operator"
+ROLE_ADMIN = "admin"
+ROLES: tuple[str, ...] = (ROLE_OPERATOR, ROLE_ADMIN)
 
 
 def hash_api_key(key: str) -> str:
@@ -43,3 +48,28 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Gecersiz API anahtari"
         )
     return AuthenticatedUser(username=user.username, role=user.role)
+
+
+def require_role(*allowed_roles: str) -> Callable[..., AuthenticatedUser]:
+    """Yalnizca `allowed_roles` icindeki rollere izin veren FastAPI bagimliligi.
+
+    Tanimsiz bir role sahip kullanici (ornek: DB'ye elle yazilmis) hicbir
+    endpoint'e erisemez; boylece rol denetimi varsayilan olarak kapalidir.
+    """
+    unknown = set(allowed_roles) - set(ROLES)
+    if unknown:
+        raise ValueError(f"Bilinmeyen rol(ler): {sorted(unknown)}")
+
+    def dependency(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bu islem icin yetkiniz yok",
+            )
+        return user
+
+    return dependency
+
+
+require_operator = require_role(ROLE_OPERATOR, ROLE_ADMIN)
+require_admin = require_role(ROLE_ADMIN)
