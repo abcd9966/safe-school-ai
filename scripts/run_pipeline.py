@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 from safeschool.config import SourceConfig, load_config
+from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import VideoSource
 from safeschool.logging_setup import setup_logging
 from safeschool.pipeline import Pipeline
@@ -227,6 +228,9 @@ def _run_full_pipeline(args: argparse.Namespace) -> int:
         db_path=args.db,
         snapshot_dir=args.snapshot_dir,
         frame_observer=frame_observer,
+        config_watcher=OverridesWatcher(
+            args.config, args.overrides, poll_s=config.maintenance.overrides_poll_s
+        ),
     )
 
     try:

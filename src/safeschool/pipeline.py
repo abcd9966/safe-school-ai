@@ -40,6 +40,7 @@ from safeschool.analysis.fight_volume import VolumeFightClassifier
 from safeschool.analysis.pose_fight_classifier import TorchPoseFightVerifier
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.config import SafeSchoolConfig, SourceConfig
+from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import Frame, VideoSource
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
@@ -124,14 +125,21 @@ def build_fight_detector(
     )
 
 
+def schedule_bell_times(config: SafeSchoolConfig) -> tuple[list[str], list[str]]:
+    """CROWD ve PANIC icin (zil saatleri + teneffus araliklari) listelerini dondurur."""
+    break_times = list(config.schedule.break_times)
+    return (
+        list(config.detectors.crowd.bell_times) + break_times,
+        list(config.detectors.panic.bell_times) + break_times,
+    )
+
+
 def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetector]:
     conf_th = config.model.keypoint_conf_threshold
     zones_for_camera = [zone for zone in config.zones if zone.camera_id == camera_id]
     # Merkezi teneffus araliklari (schedule.break_times) + dedektore ozel zil
     # saatleri birlikte kullanilir: her ikisinde de CROWD/PANIC esigi yukselir.
-    break_times = list(config.schedule.break_times)
-    crowd_bell_times = list(config.detectors.crowd.bell_times) + break_times
-    panic_bell_times = list(config.detectors.panic.bell_times) + break_times
+    crowd_bell_times, panic_bell_times = schedule_bell_times(config)
     fight_cfg = config.detectors.fight
     fight_verifier = None
     if fight_cfg.verifier_weights is not None:
@@ -357,6 +365,7 @@ class Pipeline:
         vehicle_detector: VehicleDetector | None = None,
         unattended_detector: UnattendedDetector | None = None,
         smoke_fire_detector: SmokeFireDetector | None = None,
+        config_watcher: OverridesWatcher | None = None,
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
     ) -> None:
@@ -368,6 +377,7 @@ class Pipeline:
         self._repository = repository
         self._camera_id = camera_id
         self._snapshot_dir = snapshot_dir
+        self._config_watcher = config_watcher
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
         self._weapon_detector = weapon_detector
         self._vehicle_detector = vehicle_detector
@@ -404,6 +414,7 @@ class Pipeline:
         snapshot_dir: str,
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
+        config_watcher: OverridesWatcher | None = None,
     ) -> Pipeline:
         vehicle_objects, unattended_objects = build_object_detectors(config, source.id)
         return cls(
@@ -431,6 +442,7 @@ class Pipeline:
                 config, source.id, unattended_objects
             ),
             smoke_fire_detector=build_smoke_fire_detector(config),
+            config_watcher=config_watcher,
             frame_observer=frame_observer,
         )
 
@@ -451,7 +463,23 @@ class Pipeline:
             self._video_source.stop()
         return all_new_events
 
+    def apply_schedule_update(self, config: SafeSchoolConfig) -> None:
+        """Yeniden yuklenen config'teki zil/teneffus saatlerini calisan
+        dedektorlere uygular. Diger alanlar (esikler, bolgeler, model)
+        yeniden baslatma gerektirir; dedektor durumu korunur."""
+        crowd_bell_times, panic_bell_times = schedule_bell_times(config)
+        for detector in self._detectors:
+            if isinstance(detector, CrowdDetector):
+                detector.set_bell_times(crowd_bell_times)
+            elif isinstance(detector, PanicDetector):
+                detector.set_bell_times(panic_bell_times)
+
     def process_frame(self, frame: Frame) -> list[Event]:
+        if self._config_watcher is not None:
+            reloaded = self._config_watcher.poll()
+            if reloaded is not None:
+                self.apply_schedule_update(reloaded)
+
         if self._first_frame_timestamp is None:
             self._first_frame_timestamp = frame.timestamp
         self._last_frame_timestamp = frame.timestamp

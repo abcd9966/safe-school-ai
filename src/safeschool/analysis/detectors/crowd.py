@@ -47,6 +47,10 @@ class CrowdDetector(BaseDetector):
         self._size_history: dict[str, deque[tuple[float, int]]] = {}
         self._first_eval_time: dict[str, float] = {}
 
+    def set_bell_times(self, bell_times: Sequence[str]) -> None:
+        """Calisirken zil/teneffus pencerelerini gunceller (overrides yeniden yukleme)."""
+        self._bell_times = list(bell_times)
+
     def evaluate(
         self, tracks: Mapping[int, TrackHistory], camera_id: str, now: float
     ) -> list[EventCandidate]:

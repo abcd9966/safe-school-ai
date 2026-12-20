@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from safeschool.alerts.models import Event
+from safeschool.alerts.models import Event, EventStatus
 from safeschool.storage.db import AuditLogRecord, EventRecord, UserRecord
 
 
@@ -91,6 +91,23 @@ class Repository:
                 .filter(EventRecord.snapshot_path.is_not(None))
                 .all()
             )
+
+    def timeout_new_events_created_before(self, cutoff_created_at: float) -> list[int]:
+        """`cutoff`tan once olusturulup hala YENI olan olaylari ZAMAN_ASIMI yapar.
+
+        Kayitlar silinmez (CLAUDE.md Bolum 4, durum makinesi). Gecis yapilan
+        olay id'lerini dondurur."""
+        with self._session_factory() as session:
+            records = (
+                session.query(EventRecord)
+                .filter(EventRecord.status == EventStatus.NEW.value)
+                .filter(EventRecord.created_at < cutoff_created_at)
+                .all()
+            )
+            for record in records:
+                record.status = EventStatus.TIMED_OUT.value
+            session.commit()
+            return [record.id for record in records]
 
     def clear_snapshot_path(self, event_id: int) -> None:
         with self._session_factory() as session:

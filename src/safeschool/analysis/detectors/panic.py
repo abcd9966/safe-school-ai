@@ -19,7 +19,7 @@ isaret eder.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 from safeschool.alerts.models import EventCandidate, EventType, Severity
@@ -50,6 +50,10 @@ class PanicDetector(BaseDetector):
         self._bell_times = list(bell_times)
         self._bell_time_speed_multiplier = bell_time_speed_multiplier
         self._min_confidence = keypoint_conf_threshold
+
+    def set_bell_times(self, bell_times: Sequence[str]) -> None:
+        """Calisirken zil/teneffus pencerelerini gunceller (overrides yeniden yukleme)."""
+        self._bell_times = list(bell_times)
 
     def evaluate(
         self, tracks: Mapping[int, TrackHistory], camera_id: str, now: float

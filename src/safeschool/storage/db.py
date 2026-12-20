@@ -6,7 +6,7 @@ bulunmaz; `track_ids` oturum-ici gecici ID'lerdir.
 
 from __future__ import annotations
 
-from sqlalchemy import JSON, Engine, Float, ForeignKey, String, create_engine
+from sqlalchemy import JSON, Engine, Float, ForeignKey, String, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 
@@ -52,8 +52,22 @@ class UserRecord(Base):
     api_key_hash: Mapped[str] = mapped_column(String, nullable=False)
 
 
+# Pipeline, API ve panel ayni SQLite dosyasina ayri sureclerden erisir.
+# WAL modu okuyuculari yazicidan bagimsiz kilar; busy_timeout ise kisa
+# yazma cakismalarinda hemen "database is locked" yerine bekletir.
+_SQLITE_BUSY_TIMEOUT_MS = 5000
+
+
+def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+    cursor.close()
+
+
 def create_engine_for(db_path: str) -> Engine:
     engine = create_engine(f"sqlite:///{db_path}")
+    event.listen(engine, "connect", _configure_sqlite_connection)
     Base.metadata.create_all(engine)
     return engine
 

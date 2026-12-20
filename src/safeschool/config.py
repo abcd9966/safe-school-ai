@@ -256,6 +256,14 @@ class RetentionConfig(BaseModel):
     days: int | None = Field(default=None, ge=0)
 
 
+class MaintenanceConfig(BaseModel):
+    # API surecindeki arka plan bakim gorevinin (ZAMAN_ASIMI + saklama
+    # suresi temizligi) calisma araligi.
+    interval_s: float = Field(default=60.0, gt=0)
+    # Pipeline'in configs/overrides.yaml degisikligini kontrol etme araligi.
+    overrides_poll_s: float = Field(default=5.0, gt=0)
+
+
 class SafeSchoolConfig(BaseModel):
     sources: list[SourceConfig] = Field(min_length=1)
     model: ModelConfig
@@ -265,6 +273,7 @@ class SafeSchoolConfig(BaseModel):
     alerts: AlertsConfig
     privacy: PrivacyConfig
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
+    maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
 
     @field_validator("zones")
     @classmethod

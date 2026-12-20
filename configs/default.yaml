@@ -139,3 +139,11 @@ retention:
   # null = kalici sakla, otomatik silme yok (CLAUDE.md Bolum 3, madde 4).
   # Bir tam sayi verilirse o kadar gun sonra otomatik silme devreye girer.
   days: null
+
+maintenance:
+  # API surecinde arka plan bakimi: eski YENI olaylari ZAMAN_ASIMI yapar,
+  # retention.days tanimliysa suresi dolan snapshot'lari siler.
+  interval_s: 60
+  # Pipeline, configs/overrides.yaml degisikligini (teneffus saatleri) bu
+  # aralikla kontrol eder; yeniden baslatma gerekmez.
+  overrides_poll_s: 5
