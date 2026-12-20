@@ -109,6 +109,22 @@ class Repository:
             session.commit()
             return [record.id for record in records]
 
+    def list_open_events_for_camera(
+        self, camera_id: str, created_after: float
+    ) -> list[EventRecord]:
+        """Bir kameranin `created_after`tan sonra olusmus, hala acik
+        (YENI/INCELENIYOR) olaylari -- yeniden baslatmada cooldown geri yukleme icin."""
+        open_statuses = [EventStatus.NEW.value, EventStatus.UNDER_REVIEW.value]
+        with self._session_factory() as session:
+            return (
+                session.query(EventRecord)
+                .filter(EventRecord.camera_id == camera_id)
+                .filter(EventRecord.created_at > created_after)
+                .filter(EventRecord.status.in_(open_statuses))
+                .order_by(EventRecord.id.asc())
+                .all()
+            )
+
     def clear_snapshot_path(self, event_id: int) -> None:
         with self._session_factory() as session:
             record = session.get(EventRecord, event_id)

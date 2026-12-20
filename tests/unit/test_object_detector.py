@@ -40,9 +40,9 @@ class _FakeYOLO:
         self.next_result = _FakeResult(boxes=None, names={})
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, device, verbose):  # noqa: ANN001 - test ikizi
+    def predict(self, image, conf, device, verbose, half=False):  # noqa: ANN001 - test ikizi
         self.predict_calls.append(
-            {"image": image, "conf": conf, "device": device, "verbose": verbose}
+            {"image": image, "conf": conf, "device": device, "verbose": verbose, "half": half}
         )
         return [self.next_result]
 
@@ -156,7 +156,7 @@ def test_pipeline_shares_one_yolo_for_vehicle_and_unattended(
     created: list[tuple[str, float]] = []
 
     class _FakeYoloObjectDetector:
-        def __init__(self, weights: str, conf: float, device: str) -> None:
+        def __init__(self, weights: str, conf: float, device: str, half: bool = False) -> None:
             created.append((weights, conf))
 
         def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
@@ -179,3 +179,12 @@ def test_pipeline_builds_no_object_model_without_zones() -> None:
 
     config = load_config("configs/default.yaml")
     assert pipeline_module.build_object_detectors(config, "kamera_yok") == (None, None)
+
+
+def test_half_precision_flag_is_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    detector = YoloObjectDetector(weights="yolo11n.onnx", conf=0.4, device="cuda", half=True)
+    detector.detect(np.zeros((4, 4, 3), dtype=np.uint8))
+    assert _FakeYOLO.last_instance is not None
+    assert _FakeYOLO.last_instance.weights == "yolo11n.onnx"
+    assert _FakeYOLO.last_instance.predict_calls[-1]["half"] is True

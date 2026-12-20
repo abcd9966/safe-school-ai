@@ -128,6 +128,7 @@ def main() -> None:
             pipeline.process_frame(frame)
             if index >= args.warmup:
                 total.append(time.perf_counter() - started)
+        pipeline.close()
 
     mean_s = sum(total) / len(total)
     height, width = images[0].shape[:2]

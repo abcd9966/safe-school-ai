@@ -25,6 +25,11 @@ class ModelConfig(BaseModel):
     pose_weights: str
     conf: float = Field(gt=0, le=1)
     device: Literal["auto", "cpu", "cuda"] = "auto"
+    # FP16 cikarim (yalnizca CUDA). Agirlik yollari .pt yerine disa aktarilmis
+    # .onnx / .engine (TensorRT) dosyasi da olabilir; Ultralytics uzantiya gore
+    # dogru arka ucu secer. Format veya hassasiyet degisirse esikler yeniden
+    # olculmelidir (bkz. scripts/evaluate.py).
+    half: bool = False
     # Bir keypoint'in geometri hesaplarinda (govde acisi, ayak noktasi vb.)
     # guvenilir sayilmasi icin gereken en az guven skoru.
     keypoint_conf_threshold: float = Field(default=0.3, gt=0, le=1)
@@ -255,6 +260,12 @@ class RetentionConfig(BaseModel):
     days: int | None = Field(default=None, ge=0)
 
 
+class StorageConfig(BaseModel):
+    # Snapshot + DB yazimini yapan arka plan thread'inin kuyruk boyu. Dolarsa
+    # ana dongu bekler (olay kaybedilmez).
+    write_queue_size: int = Field(default=64, gt=0)
+
+
 class MaintenanceConfig(BaseModel):
     # API surecindeki arka plan bakim gorevinin (ZAMAN_ASIMI + saklama
     # suresi temizligi) calisma araligi.
@@ -273,6 +284,7 @@ class SafeSchoolConfig(BaseModel):
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
 
     @field_validator("zones")
     @classmethod

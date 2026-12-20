@@ -48,7 +48,7 @@ class _FakeYOLO:
         self._next_track_id = 1
         _FakeYOLO.last_instance = self
 
-    def track(self, image, conf, device, persist, tracker, verbose):  # noqa: ANN001
+    def track(self, image, conf, device, persist, tracker, verbose, half=False):  # noqa: ANN001
         self.track_calls.append(
             {
                 "image": image,

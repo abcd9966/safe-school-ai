@@ -10,6 +10,8 @@ model:
   pose_weights: yolo11n-pose.pt
   conf: 0.4
   device: auto # auto | cpu | cuda
+  # FP16 (yalnizca CUDA). Agirliklar .onnx / .engine de olabilir; format degisirse esikleri yeniden olc.
+  half: false
   keypoint_conf_threshold: 0.3
   # One-Euro keypoint yumusatma: durgun gurultuyu bastirir, hizli harekette gecikmeyi azaltir.
   smooth_keypoints: true
@@ -146,3 +148,8 @@ maintenance:
   # Pipeline, configs/overrides.yaml degisikligini (teneffus saatleri) bu
   # aralikla kontrol eder; yeniden baslatma gerekmez.
   overrides_poll_s: 5
+
+storage:
+  # Olay snapshot'i + SQLite yazimi ayri thread'de yapilir; kuyruk dolarsa
+  # kare dongusu bekler (olay kaybedilmez).
+  write_queue_size: 64

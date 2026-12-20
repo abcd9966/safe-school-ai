@@ -113,9 +113,9 @@ class _FakeYOLO:
         self.predict_calls: list[dict] = []
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, device, verbose):  # noqa: ANN001 - test ikizi
+    def predict(self, image, conf, device, verbose, half=False):  # noqa: ANN001 - test ikizi
         self.predict_calls.append(
-            {"image": image, "conf": conf, "device": device, "verbose": verbose}
+            {"image": image, "conf": conf, "device": device, "verbose": verbose, "half": half}
         )
         return [_one_person_result(track_id=None)]
 

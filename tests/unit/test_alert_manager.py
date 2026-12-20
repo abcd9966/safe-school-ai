@@ -318,3 +318,39 @@ def test_config_per_type_is_wired_into_alert_manager() -> None:
     smoke = [_candidate(event_type=EventType.SMOKE_FIRE, track_ids=())]
     early = [e for t in (0.0, 0.1, 0.2) for e in manager.process(smoke, now=t)]
     assert early == []
+
+
+def _open_event(track_ids: tuple[int, ...] = (), status: EventStatus = EventStatus.NEW):
+    from safeschool.alerts.models import Event
+
+    return Event(
+        id=99,
+        event_type=EventType.VEHICLE,
+        severity=Severity.WARNING,
+        status=status,
+        score=0.8,
+        camera_id="bahce_1",
+        track_ids=track_ids,
+        started_at=90.0,
+        last_seen_at=95.0,
+        zone_name="otopark",
+    )
+
+
+def test_restored_trackless_event_is_updated_not_duplicated() -> None:
+    manager = _make_manager()
+    assert manager.restore_active_events([_open_event()], now=100.0) == 1
+
+    vehicle = _candidate(event_type=EventType.VEHICLE, track_ids=(), zone_name="otopark")
+    created = [e for t in range(5) for e in manager.process([vehicle], now=100.0 + t)]
+    assert created == []
+
+
+def test_restore_skips_tracked_closed_or_stale_events() -> None:
+    manager = _make_manager()
+    events = [
+        _open_event(track_ids=(3,)),
+        _open_event(status=EventStatus.FALSE_ALARM),
+    ]
+    assert manager.restore_active_events(events, now=100.0) == 0
+    assert manager.restore_active_events([_open_event()], now=95.0 + COOLDOWN_S + 1) == 0

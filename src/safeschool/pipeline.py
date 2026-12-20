@@ -19,11 +19,10 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol
 
-import cv2
 import numpy as np
 
 from safeschool.alerts.manager import AlertManager, ConfirmRule
-from safeschool.alerts.models import Event
+from safeschool.alerts.models import Event, EventStatus, EventType, Severity
 from safeschool.analysis.detectors.base import BaseDetector
 from safeschool.analysis.detectors.climb import ClimbDetector
 from safeschool.analysis.detectors.crowd import CrowdDetector
@@ -43,6 +42,7 @@ from safeschool.config import SafeSchoolConfig, SourceConfig
 from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import Frame, VideoSource
 from safeschool.storage.db import create_session_factory
+from safeschool.storage.event_writer import AsyncEventWriter, SyncEventWriter
 from safeschool.storage.repository import Repository
 from safeschool.vision.object_detector import (
     ConfidenceFilteredDetector,
@@ -221,6 +221,43 @@ def build_alert_manager(config: SafeSchoolConfig) -> AlertManager:
     )
 
 
+def restore_alert_state(
+    alert_manager: AlertManager,
+    repository: Repository,
+    camera_id: str,
+    config: SafeSchoolConfig,
+    now: float,
+) -> int:
+    """DB'deki acik, track'siz olaylarin cooldown'unu AlertManager'a geri yukler.
+
+    DB son gorulme anini saklamadigi icin `created_at` kullanilir (temkinli:
+    gercekte daha yeni gorulmus olabilir, geri yukleme en fazla kisa kalir)."""
+    records = repository.list_open_events_for_camera(
+        camera_id, created_after=now - config.alerts.cooldown_s
+    )
+    events = [
+        Event(
+            id=record.id,
+            event_type=EventType(record.event_type),
+            severity=Severity(record.severity),
+            status=EventStatus(record.status),
+            score=record.score,
+            camera_id=record.camera_id,
+            track_ids=tuple(record.track_ids),
+            started_at=record.started_at,
+            last_seen_at=record.created_at,
+            zone_name=record.zone_name,
+            details=dict(record.details),
+        )
+        for record in records
+    ]
+    restored = alert_manager.restore_active_events(events, now=now)
+    if restored:
+        logger.info("%d aktif olayin cooldown durumu geri yuklendi (kamera=%s)",
+                    restored, camera_id)
+    return restored
+
+
 def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDetector | None:
     """WEAPON modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2.1):
     yalnizca bir model agirligi tanimliysa VE bu kamera
@@ -234,6 +271,7 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
             weights=weapon_config.model_weights,
             conf=weapon_config.conf,
             device=config.model.device,
+            half=config.model.half,
         ),
         crop_size_ratio=weapon_config.crop_size_ratio,
         keypoint_conf_threshold=config.model.keypoint_conf_threshold,
@@ -254,6 +292,7 @@ def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | N
             weights=smoke_fire_config.model_weights,
             conf=smoke_fire_config.conf,
             device=config.model.device,
+            half=config.model.half,
         )
     )
 
@@ -279,6 +318,7 @@ def build_object_detectors(
                 weights=vehicle_config.model_weights,
                 conf=min(vehicle_config.conf, unattended_config.conf),
                 device=device,
+                half=config.model.half,
             )
         )
         return (
@@ -288,10 +328,16 @@ def build_object_detectors(
 
     return (
         YoloObjectDetector(
-            weights=vehicle_config.model_weights, conf=vehicle_config.conf, device=device
+            weights=vehicle_config.model_weights,
+            conf=vehicle_config.conf,
+            device=device,
+            half=config.model.half,
         ),
         YoloObjectDetector(
-            weights=unattended_config.model_weights, conf=unattended_config.conf, device=device
+            weights=unattended_config.model_weights,
+            conf=unattended_config.conf,
+            device=device,
+            half=config.model.half,
         ),
     )
 
@@ -314,6 +360,7 @@ def build_vehicle_detector(
             weights=vehicle_config.model_weights,
             conf=vehicle_config.conf,
             device=config.model.device,
+            half=config.model.half,
         ),
         zones=zones_for_camera,
         school_hours=config.schedule.school_hours.weekdays,
@@ -338,6 +385,7 @@ def build_unattended_detector(
             weights=unattended_config.model_weights,
             conf=unattended_config.conf,
             device=config.model.device,
+            half=config.model.half,
         ),
         zones=zones_for_camera,
         school_hours=config.schedule.school_hours.weekdays,
@@ -348,6 +396,12 @@ def build_unattended_detector(
         labels=unattended_config.labels,
         keypoint_conf_threshold=config.model.keypoint_conf_threshold,
     )
+
+
+class EventWriterProtocol(Protocol):
+    def submit(self, image: np.ndarray, event: Event, created_at: float) -> None: ...
+
+    def close(self) -> None: ...
 
 
 class Pipeline:
@@ -368,6 +422,7 @@ class Pipeline:
         config_watcher: OverridesWatcher | None = None,
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
+        event_writer: EventWriterProtocol | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -379,6 +434,9 @@ class Pipeline:
         self._snapshot_dir = snapshot_dir
         self._config_watcher = config_watcher
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
+        self._event_writer: EventWriterProtocol = event_writer or SyncEventWriter(
+            repository, snapshot_dir
+        )
         self._weapon_detector = weapon_detector
         self._vehicle_detector = vehicle_detector
         self._unattended_detector = unattended_detector
@@ -417,12 +475,16 @@ class Pipeline:
         config_watcher: OverridesWatcher | None = None,
     ) -> Pipeline:
         vehicle_objects, unattended_objects = build_object_detectors(config, source.id)
+        repository = Repository(create_session_factory(db_path))
+        alert_manager = build_alert_manager(config)
+        restore_alert_state(alert_manager, repository, source.id, config, now=time.time())
         return cls(
             video_source=VideoSource(source.uri, max_fps=source.max_fps),
             tracker=PoseTracker(
                 weights=config.model.pose_weights,
                 conf=config.model.conf,
                 device=config.model.device,
+            half=config.model.half,
             ),
             track_buffer=TrackBuffer(
                 window_seconds=_track_buffer_window_seconds(config),
@@ -432,8 +494,8 @@ class Pipeline:
                 min_confidence=config.model.keypoint_conf_threshold,
             ),
             detectors=build_detectors(config, source.id),
-            alert_manager=build_alert_manager(config),
-            repository=Repository(create_session_factory(db_path)),
+            alert_manager=alert_manager,
+            repository=repository,
             camera_id=source.id,
             snapshot_dir=Path(snapshot_dir),
             weapon_detector=build_weapon_detector(config, source.id),
@@ -444,6 +506,9 @@ class Pipeline:
             smoke_fire_detector=build_smoke_fire_detector(config),
             config_watcher=config_watcher,
             frame_observer=frame_observer,
+            event_writer=AsyncEventWriter(
+                repository, Path(snapshot_dir), max_queue=config.storage.write_queue_size
+            ),
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -461,7 +526,12 @@ class Pipeline:
                 processed += 1
         finally:
             self._video_source.stop()
+            self.close()
         return all_new_events
+
+    def close(self) -> None:
+        """Bekleyen olay yazimlarini (snapshot + DB) tamamlar. Tekrar cagrilabilir."""
+        self._event_writer.close()
 
     def apply_schedule_update(self, config: SafeSchoolConfig) -> None:
         """Yeniden yuklenen config'teki zil/teneffus saatlerini calisan
@@ -528,8 +598,7 @@ class Pipeline:
 
         new_events = self._alert_manager.process(candidates, now=frame.timestamp)
         for event in new_events:
-            snapshot_path = self._save_snapshot(frame.image, event)
-            self._repository.create_event(event, snapshot_path, created_at=time.time())
+            self._event_writer.submit(frame.image, event, created_at=time.time())
             logger.info(
                 "Yeni olay: %s (kamera=%s, onem=%s, track=%s)",
                 event.event_type.value,
@@ -544,8 +613,4 @@ class Pipeline:
             self._frame_observer(frame, observations, new_events)
         return new_events
 
-    def _save_snapshot(self, image: np.ndarray, event: Event) -> str:
-        filename = f"{event.id}_{event.event_type.value}.jpg"
-        path = self._snapshot_dir / filename
-        cv2.imwrite(str(path), image)
-        return str(path)
+

@@ -165,6 +165,36 @@ class AlertManager:
         self._prune_stale(now)
         return new_events
 
+    def restore_active_events(self, events: Sequence[Event], now: float) -> int:
+        """Onceki oturumdan kalan aktif olaylarin cooldown durumunu geri yukler.
+
+        Yalnizca track'e bagli olmayan olaylar (`track_ids=()`: VEHICLE,
+        SMOKE_FIRE, UNATTENDED, hacim tabanli FIGHT) geri yuklenir; track
+        ID'leri oturuma ozel oldugundan digerleri yeniden eslesemez. Durum
+        hala acik (YENI/INCELENIYOR) ve son gorulmesi `cooldown_s` icinde
+        olmalidir. Boylece yeniden baslatma ayni durum icin ikinci bir olay
+        acmaz; gelen adaylar mevcut olayi gunceller. Geri yuklenen sayiyi
+        dondurur."""
+        restored = 0
+        open_statuses = {EventStatus.NEW, EventStatus.UNDER_REVIEW}
+        for event in events:
+            if event.track_ids or event.status not in open_statuses:
+                continue
+            if now - event.last_seen_at > self._cooldown_s:
+                continue
+            key: Key = (event.camera_id, event.event_type, event.zone_name, frozenset())
+            if key in self._states:
+                continue
+            rule = self._rule_for(event.event_type)
+            self._states[key] = _TrackingState(
+                window=deque([True] * rule.confirm_n),
+                event=event,
+                last_candidate_at=event.last_seen_at,
+                first_candidate_at=event.started_at,
+            )
+            restored += 1
+        return restored
+
     def _rule_for(self, event_type: EventType) -> ConfirmRule:
         return self._per_type.get(event_type, self._default_rule)
 

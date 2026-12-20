@@ -157,17 +157,22 @@ class PoseDetector:
     """Tek karede, takip olmadan kisi + poz tespiti yapar."""
 
     def __init__(
-        self, weights: str, conf: float, device: Literal["auto", "cpu", "cuda"] = "auto"
+        self,
+        weights: str,
+        conf: float,
+        device: Literal["auto", "cpu", "cuda"] = "auto",
+        half: bool = False,
     ) -> None:
         self._model = YOLO(weights)
         self._conf = conf
         self._device = None if device == "auto" else device
+        self._half = half  # FP16 yalnizca CUDA'da etkilidir
 
     def detect(
         self, image: np.ndarray, timestamp: float, frame_index: int
     ) -> list[PersonObservation]:
         results = self._model.predict(
-            image, conf=self._conf, device=self._device, verbose=False
+            image, conf=self._conf, device=self._device, half=self._half, verbose=False
         )
         height, width = image.shape[:2]
         return observations_from_result(results[0], timestamp, frame_index, width, height)

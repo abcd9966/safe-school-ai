@@ -43,17 +43,19 @@ class YoloObjectDetector:
         weights: str = "yolo11n.pt",
         conf: float = 0.4,
         device: Literal["auto", "cpu", "cuda"] = "auto",
+        half: bool = False,
     ) -> None:
         self._model = YOLO(weights)
         self._conf = conf
         self._device = None if device == "auto" else device
+        self._half = half  # FP16 yalnizca CUDA'da etkilidir
 
     def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
         if frame_image.size == 0:
             return []
 
         results = self._model.predict(
-            frame_image, conf=self._conf, device=self._device, verbose=False
+            frame_image, conf=self._conf, device=self._device, half=self._half, verbose=False
         )
         result = results[0]
         if result.boxes is None or len(result.boxes) == 0:
