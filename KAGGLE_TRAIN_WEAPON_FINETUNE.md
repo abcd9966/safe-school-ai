@@ -11,7 +11,7 @@ düzeltir. Sıfırdan eğitim yerine ince ayar: daha hızlı, zayıflığı doğ
 |---|---|---|
 | `muhammedali324/weapon-dataset-full-v2` | Katalog (51k) | **Zaten yüklü** — weapon_m bununla eğitildi |
 | `weapon-newdata` (yeni) | `data/raw/weapon_newdata.zip` (CCTV + zor negatif, ~1.6GB) | Bu repodan yükle |
-| `weapon-m-weights` (yeni) | `runsweapon/weapon_m/weights/best.pt` (~40MB) | İnce ayarın başlangıç ağırlığı |
+| `weapon-m-weights` (yeni) | `runs/weapon/weapon_m/weights/best.pt` (~40MB) | İnce ayarın başlangıç ağırlığı |
 
 > `weapon-newdata.zip` içinde `images/train,val` + `labels/train,val` var; Kaggle
 > dataset olarak yüklerken "zip'i aç" seçeneğini işaretle (klasör yapısı korunsun).

@@ -4,7 +4,7 @@
 > (~1.536 sn/epoch), metrikler hâlâ yükseliyordu. Held-out 10.345 kırpıntıda
 > eşik **0,36: recall %86,0 / yanlış alarm %4,7** → kırpıntı-düzeyi hedef
 > (recall≥%85 ∧ FP≤%5) **sağlandı** (0,34–0,38 aralığı). Model:
-> `runsweapon_crop_full/best.pt`. Olay düzeyi (video) testi henüz yapılmadı.
+> `runs/weapon_crop_full/best.pt`. Olay düzeyi (video) testi henüz yapılmadı.
 > Kaldığı yerden devam için bkz. Bölüm 2b.
 >
 > Amaç: `weapon_m best.pt`'yi **el-kırpıntısı domaininde** ince-ayarlayıp
@@ -178,14 +178,14 @@ for t in (0.25,0.40,0.50,0.60,0.70,0.80):
 ```
 
 ## 4. Sonra (yerelde)
-- `best.pt`'yi indir → `runsweapon_crop_full/best.pt` olarak koy.
+- `best.pt`'yi indir → `runs/weapon_crop_full/best.pt` olarak koy.
 - **Kaggle'ın val listesini kullan:** Kaggle split'i yerel `val.txt`'den farklıdır
   (yerel val kırpıntılarının bir kısmı Kaggle'da train'deydi → kontamine).
   İndirilen `val.txt`'deki adlar Kaggle için temizlenmiş (`[^A-Za-z0-9._-]`→`_`)
   olduğundan yerel dosyalara aynı kuralla eşlenir →
   `data/raw/weapon_handcrops/val_kaggle.txt` (10.345 / 0 eksik).
 - Yerelde held-out eval:
-  `python scripts/evaluate_weapon_crop_val.py --val data/raw/weapon_handcrops/val_kaggle.txt --weapon-weights runsweapon_crop_full/best.pt --device cuda --thresholds 0.25 0.30 0.34 0.36 0.38 0.40 0.50`
+  `python scripts/evaluate_weapon_crop_val.py --val data/raw/weapon_handcrops/val_kaggle.txt --weapon-weights runs/weapon_crop_full/best.pt --device cuda --thresholds 0.25 0.30 0.34 0.36 0.38 0.40 0.50`
 - Eğer bir eşik **recall≥%85 ∧ FP≤%5**'i sağlıyorsa: `configs/default.yaml` →
   `detectors.weapon.model_weights: <best.pt>` ve `detectors.weapon.conf: <eşik>`.
   Sağlamıyorsa modül `null` (kapalı) kalır — dürüst "değerlendirildi, henüz hazır değil" hikâyesi.

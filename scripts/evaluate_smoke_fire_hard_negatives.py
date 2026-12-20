@@ -21,7 +21,7 @@ Iki duzeyde sonuc verir:
 Ornek:
     python scripts/evaluate_smoke_fire_hard_negatives.py \\
         --root data/hard_negatives_smoke \\
-        --weights "results (1)/runs/smoke_fire_m_v2/weights/best.pt" --device cuda
+        --weights runs/smoke_fire/smoke_fire_m_v2/weights/best.pt --device cuda
 """
 
 from __future__ import annotations

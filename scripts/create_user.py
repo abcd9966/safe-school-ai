@@ -3,7 +3,8 @@
 Anahtarin kendisi saklanmaz, yalnizca hash'i (`users.api_key_hash`) yazilir.
 
 Ornek:
-    python scripts/create_user.py --db events.db --username operator1 --api-key gizli-anahtar
+    python scripts/create_user.py --db data/db/events.db --username operator1 \\
+        --api-key gizli-anahtar
 """
 
 from __future__ import annotations

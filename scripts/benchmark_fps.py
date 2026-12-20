@@ -8,8 +8,8 @@ ortalama suresini ayri ayri raporlar.
 
 Ornek (tum modeller acik):
     python scripts/benchmark_fps.py --source data/samples/fall.mp4 \\
-        --weapon-weights runsweapon_crop_full/best.pt \\
-        --smoke-fire-weights "results (1)/runs/smoke_fire_m_v2/weights/best.pt"
+        --weapon-weights runs/weapon_crop_full/best.pt \\
+        --smoke-fire-weights runs/smoke_fire/smoke_fire_m_v2/weights/best.pt
 """
 
 from __future__ import annotations

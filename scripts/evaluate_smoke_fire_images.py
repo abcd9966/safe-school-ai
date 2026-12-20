@@ -17,7 +17,7 @@ Ornek:
         --images data/raw/smoke_fire_datasets/fasdd_cv/images \\
         --labels data/raw/smoke_fire_datasets/fasdd_cv/labels \\
         --list fasdd_test_names.txt \\
-        --weights "results (1)/runs/smoke_fire_m_v2/weights/best.pt" --device cuda
+        --weights runs/smoke_fire/smoke_fire_m_v2/weights/best.pt --device cuda
 """
 
 from __future__ import annotations

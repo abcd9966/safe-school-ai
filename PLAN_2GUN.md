@@ -7,7 +7,7 @@
 
 **İyi haber — çekirdek kod hazır ve sağlam:**
 - pipeline, 5+ dedektör (INTRUSION/FALL/IMMOBILE/FIGHT/CROWD + VEHICLE/CLIMB/PANIC/UNATTENDED), alarm yöneticisi, privacy, storage (SQLite), API (FastAPI+WS), dashboard (Streamlit, 498 satır), evaluation.
-- **336 birim testi geçiyor, ruff temiz.** `evaluate.py` CLAUDE.md Bölüm 9 metrik tablosunu üretiyor. FPS 11.58 (≥10 hedefi ✓).
+- **336 birim testi geçiyor, ruff temiz** (plan tarihindeki sayı; 2026-12-20 itibarıyla 409). `evaluate.py` CLAUDE.md Bölüm 9 metrik tablosunu üretiyor. FPS 11.58 (≥10 hedefi ✓).
 
 **İki gerçek engel:**
 1. **DEMO VİDEOSU YOK.** `data/samples/ornek.mp4` boş gri bir placeholder — pose dedektörü 40 karede 0 kişi buluyor. Yani eval raporunda FALL recall %0. Sunumda gösterilecek canlı/gerçek görüntü yok. **1 numaralı risk.**
@@ -53,7 +53,7 @@
 
 **1.4 Bölge tanımla.** INTRUSION için `zones` poligonunu demo klibine göre ayarla (normalize koordinat).
 
-**Gün 1 kabul kriteri:** `evaluate.py` gerçek kliplerde FALL/FIGHT/INTRUSION için **>0 recall** veriyor; `events.db`'de olaylar oluşuyor.
+**Gün 1 kabul kriteri:** `evaluate.py` gerçek kliplerde FALL/FIGHT/INTRUSION için **>0 recall** veriyor; `data/db/events.db`'de olaylar oluşuyor.
 
 </details>
 
@@ -65,7 +65,7 @@
 - Sunum taslağı: `SUNUM.md` (8 slayt + yedek sırası). ✓
 - WEAPON dürüst hikayesi: `PROFILE_RTX3050.md` + `outputs/weapon_hard_neg_annotated/`. ✓
 - README demo bölümü (net komutlar) + `scripts/fetch_demo_video.py` (yeniden üretilebilir). ✓
-- Dashboard yedeği: `dashboard_demo.db` (durum makinesini gösteren 3 olay). ✓
+- Dashboard yedeği: `data/db/dashboard_demo.db` (durum makinesini gösteren 3 olay). ✓
 
 **Kalan (kullanıcı eliyle):** canlı demo provası (2 kez baştan sona çalıştır),
 slaytları `SUNUM.md`'den üret, isteğe bağlı ekran-kaydı yedeği.

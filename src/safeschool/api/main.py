@@ -83,4 +83,4 @@ def app_factory() -> FastAPI:
         config = load_config(config_path, overrides_path=overrides_path)
     else:
         logger.warning("Config bulunamadi (%s); arka plan bakim gorevi kapali", config_path)
-    return create_app(os.environ.get("SAFESCHOOL_DB", "safeschool.db"), config=config)
+    return create_app(os.environ.get("SAFESCHOOL_DB", "data/db/safeschool.db"), config=config)

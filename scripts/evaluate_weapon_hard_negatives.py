@@ -23,7 +23,7 @@ Ornek:
     python scripts/evaluate_weapon_hard_negatives.py \\
         --images data/hard_negatives --device cuda \\
         --pose-weights yolo11n-pose.pt \\
-        --weapon-weights runsweapon/weapon_m/weights/best.pt
+        --weapon-weights runs/weapon/weapon_m/weights/best.pt
 """
 
 from __future__ import annotations

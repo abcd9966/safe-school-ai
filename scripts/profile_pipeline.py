@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--camera", default=None, help="config'teki hangi kaynak ayari kullanilsin")
-    parser.add_argument("--db", default="profile.db")
+    parser.add_argument("--db", default="data/db/profile.db")
     parser.add_argument("--snapshot-dir", default="outputs/profile_snapshots")
     parser.add_argument("--max-frames", type=int, default=150)
     parser.add_argument("--top", type=int, default=20, help="Raporda gosterilecek fonksiyon sayisi")

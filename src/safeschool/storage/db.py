@@ -6,6 +6,8 @@ bulunmaz; `track_ids` oturum-ici gecici ID'lerdir.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy import JSON, Engine, Float, ForeignKey, String, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -66,6 +68,8 @@ def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
 
 
 def create_engine_for(db_path: str) -> Engine:
+    if db_path != ":memory:":
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(f"sqlite:///{db_path}")
     event.listen(engine, "connect", _configure_sqlite_connection)
     Base.metadata.create_all(engine)

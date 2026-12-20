@@ -290,7 +290,7 @@ def run_video_with_real_pipeline(
     base_source = next((s for s in config.sources if s.id == camera_id), config.sources[0])
     source = SourceConfig(id=base_source.id, uri=video_path, max_fps=base_source.max_fps)
 
-    db_path = f"eval_{Path(video_path).stem}.db"
+    db_path = f"data/db/eval_{Path(video_path).stem}.db"
     snapshot_dir = f"outputs/eval_snapshots/{Path(video_path).stem}"
     pipeline = Pipeline.from_config(
         config=config, source=source, db_path=db_path, snapshot_dir=snapshot_dir

@@ -37,8 +37,8 @@ hızlandırdı (50 → 30 ms). FP16'ya geçilirse eşik taraması
 | Poz (nano, her zaman açık) | `yolo11n-pose.pt` | ~85–103 | ~10 ms | 43 MB | 67 MB | 110 MB |
 | Nesne/araç (COCO) | `yolo11n.pt` | ~110 | ~9 ms | ~43 MB | ~66 MB | ~110 MB |
 | Smoke/fire (yolo11m) | `smoke_fire_m_v2/best.pt` | ~38 | ~26 ms | 109 MB | 189 MB | 298 MB |
-| Weapon (yolo11m) @640 | `runsweapon/weapon_m/best.pt` | ~40 | ~25 ms | 109 MB | 189 MB | 298 MB |
-| Weapon (yolo11m) @320 | `runsweapon/weapon_m/best.pt` | ~98 | ~10 ms | — | — | 238 MB |
+| Weapon (yolo11m) @640 | `runs/weapon/weapon_m/best.pt` | ~40 | ~25 ms | 109 MB | 189 MB | 298 MB |
+| Weapon (yolo11m) @320 | `runs/weapon/weapon_m/best.pt` | ~98 | ~10 ms | — | — | 238 MB |
 
 **Yorum:**
 - Her model CLAUDE.md Bölüm 9 hedefini (≥10 FPS) RTX 3050'de rahatça geçer.
@@ -60,7 +60,7 @@ Weapon dedektörü tam kareyi değil, **kişi başına el kırpıntılarını** 
 
 ## weapon_m eğitim durumu ve hedefler
 
-`runsweapon/weapon_m` (yolo11m, 48 epoch) **val metrikleri**:
+`runs/weapon/weapon_m` (yolo11m, 48 epoch) **val metrikleri**:
 
 | Metrik | Değer | CLAUDE.md 2.1 hedefi | Durum |
 |---|---:|---:|:--:|
@@ -90,7 +90,7 @@ modelin ürettiği her tespit yanlış alarmdır.
 python scripts/evaluate_weapon_hard_negatives.py \
     --images data/hard_negatives --device cuda \
     --pose-weights yolo11n-pose.pt \
-    --weapon-weights runsweapon/weapon_m/weights/best.pt
+    --weapon-weights runs/weapon/weapon_m/weights/best.pt
 ```
 
 Beklenen klasör yapısı (alt klasörler = kategori, rapora kırılım olarak girer):
@@ -197,10 +197,10 @@ model:
   device: cuda            # RTX 3050 -> GPU'ya git (artik tum dedektorlere aktariliyor)
 detectors:
   weapon:
-    model_weights: runsweapon/weapon_m/weights/best.pt
+    model_weights: runs/weapon/weapon_m/weights/best.pt
     enabled_cameras: [giris_kapisi]   # yalnizca yakin mesafe giris kamerasi
   smoke_fire:
-    model_weights: "results (1)/runs/smoke_fire_m_v2/weights/best.pt"
+    model_weights: runs/smoke_fire/smoke_fire_m_v2/weights/best.pt
 ```
 
 > `device` artık yalnızca poz dedektörüne değil, weapon/vehicle/unattended/

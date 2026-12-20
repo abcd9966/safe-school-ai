@@ -4,9 +4,13 @@ Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erke
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
 > **Durum:** Faz 0–10 + Bölüm 12.1'in tamamı (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı. Silah tespiti ve duman/alev tespiti
-> **kodu** hazır ama **varsayılan olarak kapalı** (henüz eğitilmiş, hedefleri
-> tutturan bir model yok — bkz. ilgili bölümler).
+> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 409 birim testi geçiyor, ruff temiz.
+> Silah ve duman/alev için **eğitilmiş modeller var** ama ikisi de
+> **varsayılan olarak kapalı**. WEAPON (`runs/weapon_crop_full/best.pt`) el
+> kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi;
+> SMOKE_FIRE (`runs/smoke_fire/smoke_fire_m_v2/weights/best.pt`) FASDD_CV test
+> görüntülerinde eşik 0,40'ta recall %97 / yanlış alarm %0,5 verdi. Olay
+> düzeyindeki (gerçek video, zor negatif) testler yapılana kadar açılmazlar.
 
 ## Kurulum
 
@@ -46,10 +50,10 @@ python scripts/run_pipeline.py --source 0 --show                 # webcam
 ### Tam pipeline (poz/takip + dedektörler + alarm + SQLite kaydı)
 
 ```bash
-python scripts/run_pipeline.py --source <video_veya_kamera> --db events.db
+python scripts/run_pipeline.py --source <video_veya_kamera> --db data/db/events.db
 ```
 
-Olaylar `events.db`'ye, ham (bulanıklaştırılmamış — bkz. Gizlilik bölümü) kare
+Olaylar `data/db/events.db`'ye, ham (bulanıklaştırılmamış — bkz. Gizlilik bölümü) kare
 görüntüleri `data/events/` altına kaydedilir.
 
 ### Demo (sunum) — gerçek düşme videosuyla uçtan uca
@@ -59,7 +63,7 @@ görüntüleri `data/events/` altına kaydedilir.
 
 ```bash
 python scripts/fetch_demo_video.py --which fall      # -> data/samples/fall.mp4
-python scripts/run_pipeline.py --source data/samples/fall.mp4 --db demo.db
+python scripts/run_pipeline.py --source data/samples/fall.mp4 --db data/db/demo.db
 python scripts/evaluate.py --labels data/labels/fall.csv --output outputs/eval_fall.md
 streamlit run dashboard/app.py                        # olaylari panelde incele
 ```
@@ -76,7 +80,7 @@ işaretli kareleri canlı yayınlamak için `--stream-port` ekleyin:
 ```bash
 python scripts/run_pipeline.py \
     --source "rtsp://kullanici:parola@kamera-ip:554/stream" \
-    --db events.db --stream-port 8090
+    --db data/db/events.db --stream-port 8090
 ```
 
 Pipeline, işlenen her kareyi (iskelet, kutu, olay bandı ile) `http://<host>:8090/stream`
@@ -97,16 +101,28 @@ uvicorn safeschool.api.main:app_factory --factory --reload   # SAFESCHOOL_DB ort
 streamlit run dashboard/app.py
 ```
 
-Panelin sol kenar çubuğundan API adresi ve API anahtarını girin. API anahtarı,
-`users` tablosuna `safeschool.api.auth.hash_api_key` ile hash'lenmiş olarak elle
-eklenir (bu fazda bir kullanıcı-yönetim arayüzü yoktur):
+API süreci arka planda `maintenance.interval_s` aralığında bakım yapar: önceki
+oturumlardan kalmış olsa bile `alerts.timeout_min`'i geçen YENİ olayları
+ZAMAN_ASIMI yapar (kayıt silinmez) ve `retention.days` tanımlıysa süresi dolan
+görselleri siler; her işlem `audit_log`'a "sistem" kullanıcısıyla yazılır. Config
+yolu `SAFESCHOOL_CONFIG` (varsayılan `configs/default.yaml`) ile verilir. Panelden
+değiştirilen teneffüs saatleri (`configs/overrides.yaml`) çalışan pipeline'a
+yeniden başlatmadan uygulanır.
+
+Panelin sol kenar çubuğundan API adresi ve API anahtarını girin. Roller:
+`operator` olay uçlarını (listeleme, detay, durum, görüntü) kullanır; `admin`
+bunlara ek olarak `GET/POST /users` ile kullanıcı listeler/oluşturur (yeni anahtar
+yalnızca oluşturma yanıtında bir kez gösterilir). `/ws/alerts` da API anahtarı
+ister (`X-API-Key` başlığı veya `?api_key=`). İlk admin CLI ile oluşturulur
+(`python scripts/create_user.py --db data/db/events.db --username admin1 --api-key ... --role admin`)
+veya doğrudan:
 
 ```python
 from safeschool.api.auth import hash_api_key
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
 
-repo = Repository(create_session_factory("events.db"))
+repo = Repository(create_session_factory("data/db/events.db"))
 repo.create_user("operator1", role="operator", api_key_hash=hash_api_key("gizli-anahtar"))
 ```
 
@@ -140,9 +156,12 @@ olarak yazılır.
 Kod hazır (`vision/hand_crops.py`, `vision/weapon_detector.py`,
 `analysis/detectors/weapon.py`) ama `configs/default.yaml`'da
 `detectors.weapon.model_weights: null` ve `enabled_cameras: []` olduğu için
-**çalışma zamanında devre dışıdır** — henüz eğitilmiş, CLAUDE.md Bölüm 2.1'deki
-hedefleri (recall ≥%85, precision ≥%90, yanlış alarm ≤1/kamera-gün) tutturan bir
-model yok. Açmak için:
+**çalışma zamanında devre dışıdır**. Kırpıntı düzeyinde hedefi tutturan bir model
+var (`runs/weapon_crop_full/best.pt`, eşik 0,36: recall %86,0 / yanlış alarm %4,7),
+ancak CLAUDE.md Bölüm 2.1'deki olay düzeyi hedefler (yanlış alarm ≤1/kamera-gün,
+gecikme ≤2 sn) gerçek videoda ölçülmeden açılmaz. Destekleyici duruş sinyali
+(`detectors.weapon.posture`): kol öne uzatılıp sabit tutuluyorsa mevcut bir
+tespitin skoru artar; tespit yoksa tek başına hiçbir zaman uyarı üretmez. Açmak için:
 
 ```yaml
 detectors:
@@ -564,13 +583,16 @@ görülmezse izlemesi bırakılır (sürenin sıfırdan başlaması gerekir).
 CLAUDE.md Bölüm 12.1, sıra 5. Kod hazır (`vision/smoke_fire_detector.py`,
 `analysis/detectors/smoke_fire.py`) ama `configs/default.yaml`'da
 `detectors.smoke_fire.model_weights: null` olduğu için **çalışma zamanında
-devre dışıdır** — hazır YOLO sınıfları duman/alevi bilmez, D-Fire gibi açık
-bir veri setiyle (lisansı kullanmadan önce kontrol edilir) özel eğitilmiş bir
-model gerekir. `WEAPON`'ın aksine belirli kameralara kısıtlı değildir (yangin
+devre dışıdır**. FASDD_CV ile eğitilmiş bir model var
+(`runs/smoke_fire/smoke_fire_m_v2/weights/best.pt`, test görüntülerinde eşik
+0,40: recall %97 / yanlış alarm %0,5), ama zor negatiflerde (buhar, toz, gün
+batımı, kırmızı kıyafet/araç) henüz ölçülmedi. Ölçüm için
+`scripts/evaluate_smoke_fire_hard_negatives.py --root <kategori klasörleri>`
+kullanılır. `WEAPON`'ın aksine belirli kameralara kısıtlı değildir (yangin
 herhangi bir kamerada oluşabilir) ve bölge/saat kısıtı yoktur. Diğer naif
 dedektörlerle (VEHICLE, WEAPON) aynı desende çalışır: CLAUDE.md'nin istediği
-"birkaç saniyelik süreklilik" kontrolü ayrıca kodlanmaz, `alerts.confirm_k`/
-`confirm_n` zamansal doğrulaması bunu zaten sağlar. Önem her zaman KRİTİK'tir
+"birkaç saniyelik süreklilik" olay türüne özel onay kuralıyla sağlanır
+(`alerts.per_type.SMOKE_FIRE.min_duration_s: 2.0`). Önem her zaman KRİTİK'tir
 (insan doğrulamasıyla — sistem kendisi 112 aramaz). Açmak için:
 
 ```yaml
@@ -682,8 +704,8 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
 ## Bilinen sınırlamalar
 
 - Prototip tek kamera / tek makine için tasarlanmıştır, çoklu kamera desteği yoktur.
-- Silah ve duman/alev tespiti kodu var ama varsayılan olarak kapalı (bkz. ilgili
-  bölümler); gerçek bir model olmadan test edilmedi.
+- Silah ve duman/alev modelleri eğitildi ama varsayılan olarak kapalı (bkz. ilgili
+  bölümler); olay düzeyinde gerçek videoyla test edilmedi.
 - `CLIMB`, çit hattını normal bir `zones` poligonu olarak kullanır (gerçek bir
   çizgi-geçiş testi değil, nokta-poligon testi); kullanıcı çiti ince bir poligon
   olarak çizmelidir.
@@ -692,9 +714,9 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
   azaltmak için `bell_times` tanımlamak operatörün sorumluluğundadır; varsayılan
   config'te boş bırakılmıştır.
 - `VEHICLE` araçları takip etmez (track ID yok); aynı bölgede süren bir giriş tek
-  bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz. Her
-  kare için ayrı bir YOLO modeli (poz modelinden bağımsız) çalıştığından, bir
-  kamerada hem `VEHICLE` hem `WEAPON` aktifse FPS düşer.
+  bir olay olarak kalır (cooldown ile), ayrı araçlar ayrı olarak sayılmaz.
+  `VEHICLE` ve `UNATTENDED` tek bir COCO modelini paylaşır (kare başına bir
+  çalıştırma), ama bu model poz modelinden ayrıdır; `WEAPON` da açıksa FPS düşer.
 - `UNATTENDED`, stok YOLO'nun vermediği nesne kimliğini basit bir konum
   yakınlığı eşleştirmesiyle taklit eder (gerçek bir nesne takibi değildir);
   iki ayrı çanta birbirine çok yakın bırakılırsa veya aynı çanta büyük bir

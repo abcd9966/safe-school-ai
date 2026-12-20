@@ -83,7 +83,7 @@ def main() -> None:
     parser.add_argument("--output", default="data/raw/weapon_finetune")
     parser.add_argument("--val-ratio", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--base-weights", default="runsweapon/weapon_m/weights/best.pt")
+    parser.add_argument("--base-weights", default="runs/weapon/weapon_m/weights/best.pt")
     args = parser.parse_args()
 
     output = Path(args.output)

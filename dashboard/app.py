@@ -340,7 +340,7 @@ def render_live_page() -> None:
                 "Canlı akış bağlı değil",
                 "<br>Proje klasöründe ayrı bir terminalde sistemi yayın moduyla başlatın:<br>"
                 "<code>python scripts/run_pipeline.py --source data/samples/fall.mp4 "
-                "--db events.db --stream-port 8090</code><br>"
+                "--db data/db/events.db --stream-port 8090</code><br>"
                 "Okul kamerası için <code>--source</code> yerine kameranın "
                 "<code>rtsp://kullanici:parola@kamera-ip:554/stream</code> adresini yazın; "
                 "sonra <code>http://localhost:8090/stream</code> adresini yukarıya girin.",

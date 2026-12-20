@@ -14,7 +14,7 @@ ama onlarin kirpintilari egitime katildi -> kontamine; bu script temiz olani).
 Ornek:
     python scripts/evaluate_weapon_crop_val.py \\
         --val data/raw/weapon_handcrops/val.txt \\
-        --weapon-weights runsweapon_crop/weapon_m_crop_test/weights/best.pt \\
+        --weapon-weights runs/detect/runsweapon_crop/weapon_m_crop_test/weights/best.pt \\
         --device cuda --sample 0
 """
 

@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
     parser.add_argument("--config", default="configs/default.yaml")
-    parser.add_argument("--db", default="safeschool.db")
+    parser.add_argument("--db", default="data/db/safeschool.db")
     parser.add_argument("--log-level", default="INFO")
     return parser
 

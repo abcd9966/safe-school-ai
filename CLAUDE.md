@@ -85,7 +85,7 @@ bahçesi el-kırpıntısı yanlış alarmı @conf=0.50 ~%53). Model boyutunu bü
 
 Ölçülen sonuç: kırpıntı-domaini ince-ayarı negatif-kırpıntı yanlış alarmını
 @conf=0.50 **%53 → %5.0**'e düşürdü (yaklaşım doğrulandı). Tam Kaggle koşusu
-(26 epoch, `runsweapon_crop_full/best.pt`) held-out 10.345 kırpıntıda eşik
+(26 epoch, `runs/weapon_crop_full/best.pt`) held-out 10.345 kırpıntıda eşik
 **0,36'da recall %86,0 / yanlış alarm %4,7** verdi: kırpıntı düzeyindeki hedef
 sağlandı. Olay düzeyindeki hedefler (yukarıdaki tablo) gerçek videoda
 ölçülene kadar modül `detectors.weapon.model_weights: null` (kapalı) kalır.
