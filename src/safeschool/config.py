@@ -247,7 +247,6 @@ class AlertsConfig(BaseModel):
 
 
 class PrivacyConfig(BaseModel):
-    blur_strength: int = Field(gt=0)
     save_clips: bool = False
 
 
@@ -271,7 +270,7 @@ class SafeSchoolConfig(BaseModel):
     schedule: ScheduleConfig
     detectors: DetectorsConfig
     alerts: AlertsConfig
-    privacy: PrivacyConfig
+    privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
 

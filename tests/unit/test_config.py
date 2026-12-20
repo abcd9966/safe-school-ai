@@ -53,7 +53,7 @@ VALID_CONFIG: dict = {
         },
     },
     "alerts": {"confirm_k": 3, "confirm_n": 5, "cooldown_s": 30, "timeout_min": 15},
-    "privacy": {"blur_strength": 35, "save_clips": False},
+    "privacy": {"save_clips": False},
     "retention": {"days": None},
 }
 
@@ -188,3 +188,16 @@ def test_fight_pose_verifier_defaults_to_disabled() -> None:
     config = SafeSchoolConfig.model_validate(VALID_CONFIG)
     assert config.detectors.fight.verifier_weights is None
     assert config.detectors.fight.verifier_threshold == 0.5
+
+
+def test_legacy_blur_strength_field_is_ignored(tmp_path) -> None:
+    """Eski config'lerdeki kaldirilmis `privacy.blur_strength` yukleme hatasi vermez."""
+    import yaml
+
+    from safeschool.config import load_config
+
+    raw = yaml.safe_load(open("configs/default.yaml", encoding="utf-8"))
+    raw["privacy"]["blur_strength"] = 35
+    path = tmp_path / "legacy.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    assert not hasattr(load_config(path).privacy, "blur_strength")
