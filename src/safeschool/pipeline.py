@@ -38,6 +38,7 @@ from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.fight_volume import VolumeFightClassifier
 from safeschool.analysis.pose_fight_classifier import TorchPoseFightVerifier
 from safeschool.analysis.track_buffer import TrackBuffer
+from safeschool.analysis.weapon_posture import ArmPostureTracker
 from safeschool.config import SafeSchoolConfig, SourceConfig
 from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import Frame, VideoSource
@@ -266,6 +267,20 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
     if weapon_config.model_weights is None or camera_id not in weapon_config.enabled_cameras:
         return None
 
+    posture_cfg = weapon_config.posture
+    posture = (
+        ArmPostureTracker(
+            elbow_angle_deg=posture_cfg.elbow_angle_deg,
+            min_reach_ratio=posture_cfg.min_reach_ratio,
+            steady_frames=posture_cfg.steady_frames,
+            max_wrist_motion_ratio=posture_cfg.max_wrist_motion_ratio,
+            stale_after_s=posture_cfg.stale_after_s,
+            min_confidence=config.model.keypoint_conf_threshold,
+        )
+        if posture_cfg.enabled
+        else None
+    )
+
     return WeaponDetector(
         detector=YoloWeaponDetector(
             weights=weapon_config.model_weights,
@@ -276,6 +291,8 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
         crop_size_ratio=weapon_config.crop_size_ratio,
         keypoint_conf_threshold=config.model.keypoint_conf_threshold,
         enabled_cameras=weapon_config.enabled_cameras,
+        posture=posture,
+        posture_score_boost=posture_cfg.score_boost,
     )
 
 

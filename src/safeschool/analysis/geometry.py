@@ -153,3 +153,27 @@ def point_in_bbox(point: Point, bbox: BoundingBox, margin: float = 0.0) -> bool:
     return (bbox.x1 - margin) <= point[0] <= (bbox.x2 + margin) and (
         bbox.y1 - margin
     ) <= point[1] <= (bbox.y2 + margin)
+
+
+def joint_angle_degrees(
+    observation: PersonObservation,
+    name_a: str,
+    name_joint: str,
+    name_c: str,
+    min_confidence: float,
+) -> float | None:
+    """`name_joint` noktasindaki a-joint-c acisi (derece, 0-180). Uc keypoint'ten
+    biri guvensizse veya kol uzunlugu sifirsa None."""
+    a = observation.keypoints[_KEYPOINT_INDEX[name_a]]
+    j = observation.keypoints[_KEYPOINT_INDEX[name_joint]]
+    c = observation.keypoints[_KEYPOINT_INDEX[name_c]]
+    if min(a.confidence, j.confidence, c.confidence) < min_confidence:
+        return None
+    v1 = (a.x - j.x, a.y - j.y)
+    v2 = (c.x - j.x, c.y - j.y)
+    n1 = math.hypot(*v1)
+    n2 = math.hypot(*v2)
+    if n1 == 0 or n2 == 0:
+        return None
+    cos = max(-1.0, min(1.0, (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)))
+    return math.degrees(math.acos(cos))

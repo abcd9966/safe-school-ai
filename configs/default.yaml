@@ -109,6 +109,16 @@ detectors:
     conf: 0.5
     crop_size_ratio: 0.5
     enabled_cameras: []
+    # Destekleyici durus sinyali (Bolum 2.1, madde 4): kol one uzatilip sabit
+    # tutuluyorsa MEVCUT tespitin skoru score_boost kadar artar; tek basina alarm uretmez.
+    posture:
+      enabled: true
+      elbow_angle_deg: 150
+      min_reach_ratio: 0.3
+      steady_frames: 5
+      max_wrist_motion_ratio: 0.05
+      stale_after_s: 2.0
+      score_boost: 0.1
   smoke_fire:
     # CLAUDE.md Bolum 12.1, sira 5: hazir YOLO bunu bilmiyor, D-Fire gibi
     # acik bir veri setiyle (lisansi kontrol edilerek) egitilmis ozel bir

@@ -135,6 +135,19 @@ class ClimbDetectorConfig(BaseModel):
     min_rise_ratio: float = Field(gt=0)
 
 
+class WeaponPostureConfig(BaseModel):
+    """Destekleyici durus sinyali (Bolum 2.1, madde 4): kol one uzatilip
+    sabit tutuluyorsa mevcut tespitin skoru artar; tek basina alarm uretmez."""
+
+    enabled: bool = True
+    elbow_angle_deg: float = Field(default=150.0, gt=0, le=180)
+    min_reach_ratio: float = Field(default=0.3, gt=0)
+    steady_frames: int = Field(default=5, gt=0)
+    max_wrist_motion_ratio: float = Field(default=0.05, gt=0)
+    stale_after_s: float = Field(default=2.0, gt=0)
+    score_boost: float = Field(default=0.1, ge=0, le=1)
+
+
 class WeaponDetectorConfig(BaseModel):
     """CLAUDE.md Bolum 2.1. `model_weights=None` veya `enabled_cameras=[]`
     oldugu surece modul devre disidir (varsayilan): henuz egitilmis,
@@ -146,6 +159,7 @@ class WeaponDetectorConfig(BaseModel):
     # (CLAUDE.md: "bilek cevresi, kisi boyuna gore normalize").
     crop_size_ratio: float = Field(default=0.5, gt=0)
     enabled_cameras: list[str] = Field(default_factory=list)
+    posture: WeaponPostureConfig = Field(default_factory=WeaponPostureConfig)
 
 
 class PanicDetectorConfig(BaseModel):
