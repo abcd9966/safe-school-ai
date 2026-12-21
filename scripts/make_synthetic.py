@@ -189,7 +189,7 @@ def climbing_sequence(
     height: float = 200.0,
 ) -> list[PersonObservation]:
     """Bilekler bas seviyesinin ustunde VE ayak noktasi zamanla yukseliyor
-    (tirmanma, CLAUDE.md Bolum 12.1 sira 2). `rise_px_s=0` ile ayni fonksiyon,
+    (tirmanma, CLAUDE.md Bolum 2 sira 2). `rise_px_s=0` ile ayni fonksiyon,
     bilekler yukarida ama yukselme olmayan (topu almak icin uzanma) CLIMB
     negatif senaryosunu da uretir."""
     dt = 1.0 / fps
@@ -461,7 +461,7 @@ def panic_sequence(
     height: float = 150.0,
 ) -> dict[int, list[PersonObservation]]:
     """Once sakin dururken aniden ortak bir merkezden disa dogru kosusma
-    (PANIC pozitif, CLAUDE.md Bolum 12.1 sira 3)."""
+    (PANIC pozitif, CLAUDE.md Bolum 2 sira 3)."""
     dt = 1.0 / fps
     calm_frames = int(calm_s * fps)
     panic_frames = int(panic_s * fps)

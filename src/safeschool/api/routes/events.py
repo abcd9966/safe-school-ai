@@ -1,6 +1,6 @@
 """Olay listeleme/detay/durum guncelleme/snapshot uc noktalari.
 
-CLAUDE.md Bolum 3, madde 5: olay goruntuleme, durum degistirme ve disa
+CLAUDE.md Bolum 3, madde 3: olay goruntuleme, durum degistirme ve disa
 aktarma islemleri `audit_log`'a yazilir (kim, ne zaman, ne yapti).
 """
 

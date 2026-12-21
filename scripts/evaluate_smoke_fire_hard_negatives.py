@@ -1,4 +1,4 @@
-"""SMOKE_FIRE zor-negatif degerlendirmesi (CLAUDE.md Bolum 12.1, sira 5).
+"""SMOKE_FIRE zor-negatif degerlendirmesi (CLAUDE.md Bolum 2).
 
 FASDD test seti uzerindeki sonuc (R %97 / FP %0,5) zor negatifleri icermez.
 Bu script buhar, toz, gun batimi, kirmizi kiyafet/arac gibi DUMAN/ALEV

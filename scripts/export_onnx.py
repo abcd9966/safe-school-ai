@@ -1,7 +1,7 @@
 """YOLO-Pose modelini ONNX formatina disa aktarir (Edge AI hazirligi).
 
 CLAUDE.md Faz 9: "ONNX disa aktarma secenegi ekle (Edge AI hazirligi;
-TensorRT simdilik yok)." TensorRT donusumu CLAUDE.md Bolum 12.3'te
+TensorRT simdilik yok)." TensorRT donusumu CLAUDE.md Bolum 12'de
 gelecek is olarak listelenir, bu scriptte yapilmaz.
 """
 
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
 
     exported_path = export_to_onnx(args.weights, args.imgsz, args.half, args.dynamic)
     logger.info("ONNX modeli yazildi: %s", exported_path)
-    logger.info("Not: TensorRT donusumu bu fazda yapilmaz (CLAUDE.md Bolum 12.3).")
+    logger.info("Not: TensorRT donusumu bu fazda yapilmaz (CLAUDE.md Bolum 12).")
     return 0
 
 

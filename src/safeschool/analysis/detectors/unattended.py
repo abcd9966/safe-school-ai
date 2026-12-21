@@ -1,4 +1,4 @@
-"""Sahipsiz birakilmis nesne (UNATTENDED) tespiti (CLAUDE.md Bolum 12.1, sira 4).
+"""Sahipsiz birakilmis nesne (UNATTENDED) tespiti (CLAUDE.md Bolum 2).
 
 `VEHICLE`/`WEAPON` gibi tam kareye erismesi gereken bir dedektordur, bu
 yuzden `BaseDetector` arayuzunu uygulamaz. COCO siniflarindan (varsayilan:

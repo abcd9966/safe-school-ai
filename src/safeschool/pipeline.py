@@ -2,7 +2,7 @@
 
 video okuma -> poz/takip -> zaman analizi/dedektorler -> alarm yoneticisi
 -> kayit. Kullanicinin acik talimatiyla bu prototipte anonimlestirme
-yapilmaz; snapshot'lar ham kaydedilir (CLAUDE.md Bolum 3 madde 4: olay
+yapilmaz; snapshot'lar ham kaydedilir (CLAUDE.md Bolum 3 madde 2: olay
 goruntuleri varsayilan olarak kalici saklanir).
 
 Gercek alt bilesenler `Pipeline.from_config` ile kurulur. `Pipeline`'in
@@ -13,11 +13,15 @@ sahte nesnelerle calisabilir.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
 import numpy as np
 
@@ -37,6 +41,13 @@ from safeschool.analysis.detectors.vehicle import VehicleDetector
 from safeschool.analysis.detectors.weapon import WeaponDetector
 from safeschool.analysis.fight_volume import VolumeFightClassifier
 from safeschool.analysis.pose_fight_classifier import TorchPoseFightVerifier
+from safeschool.analysis.runtime import (
+    CallableFrameProducer,
+    CandidateOrchestrator,
+    FrameContext,
+    ScheduledProducer,
+    TrackCandidateProducer,
+)
 from safeschool.analysis.track_buffer import TrackBuffer
 from safeschool.analysis.weapon_posture import ArmPostureTracker
 from safeschool.config import SafeSchoolConfig, SourceConfig
@@ -44,7 +55,7 @@ from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import Frame, VideoSource
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.event_writer import AsyncEventWriter, SyncEventWriter
-from safeschool.storage.repository import Repository
+from safeschool.storage.repository import EventProvenance, Repository, RuntimeStatus
 from safeschool.vision.object_detector import (
     ConfidenceFilteredDetector,
     FrameCachedObjectDetector,
@@ -222,6 +233,32 @@ def build_alert_manager(config: SafeSchoolConfig) -> AlertManager:
     )
 
 
+def build_event_provenance(
+    config: SafeSchoolConfig, camera_id: str, pipeline_run_id: str
+) -> EventProvenance:
+    """Olayin hangi model/config/bolge tanimiyla uretildigini kaydeder.
+
+    Hash'ler kisa (12 hex) tutulur: amac kriptografik degil, iki olayin ayni
+    ayarlarla uretilip uretilmedigini raporlarda ayirt edebilmektir."""
+    config_json = config.model_dump_json()
+    zones = [zone.model_dump(mode="json") for zone in config.zones if zone.camera_id == camera_id]
+    zone_json = json.dumps(zones, sort_keys=True)
+    models = [Path(config.model.pose_weights).name]
+    for name, weights in (
+        ("weapon", config.detectors.weapon.model_weights),
+        ("smoke_fire", config.detectors.smoke_fire.model_weights),
+        ("vehicle", config.detectors.vehicle.model_weights),
+    ):
+        if weights:
+            models.append(f"{name}={Path(weights).name}")
+    return EventProvenance(
+        model_version=";".join(models),
+        config_hash=hashlib.sha256(config_json.encode("utf-8")).hexdigest()[:12],
+        zone_version=hashlib.sha256(zone_json.encode("utf-8")).hexdigest()[:12],
+        pipeline_run_id=pipeline_run_id,
+    )
+
+
 def restore_alert_state(
     alert_manager: AlertManager,
     repository: Repository,
@@ -231,8 +268,8 @@ def restore_alert_state(
 ) -> int:
     """DB'deki acik, track'siz olaylarin cooldown'unu AlertManager'a geri yukler.
 
-    DB son gorulme anini saklamadigi icin `created_at` kullanilir (temkinli:
-    gercekte daha yeni gorulmus olabilir, geri yukleme en fazla kisa kalir)."""
+    Olayin DB'deki `last_seen_at` checkpoint'i kullanilir (eski kayitlarda
+    gecis sirasinda `created_at`/`ended_at` ile doldurulur)."""
     records = repository.list_open_events_for_camera(
         camera_id, created_after=now - config.alerts.cooldown_s
     )
@@ -246,9 +283,11 @@ def restore_alert_state(
             camera_id=record.camera_id,
             track_ids=tuple(record.track_ids),
             started_at=record.started_at,
-            last_seen_at=record.created_at,
+            last_seen_at=record.last_seen_at or record.created_at,
             zone_name=record.zone_name,
             details=dict(record.details),
+            event_key=record.event_key,
+            ended_at=record.ended_at,
         )
         for record in records
     ]
@@ -297,7 +336,7 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
 
 
 def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | None:
-    """SMOKE_FIRE modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 12.1):
+    """SMOKE_FIRE modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2):
     yalnizca bir model agirligi tanimliysa kurulur. WEAPON'in aksine belirli
     kameralara kisitlanmaz (yangin herhangi bir kamerada olusabilir)."""
     smoke_fire_config = config.detectors.smoke_fire
@@ -418,7 +457,15 @@ def build_unattended_detector(
 class EventWriterProtocol(Protocol):
     def submit(self, image: np.ndarray, event: Event, created_at: float) -> None: ...
 
+    def update(self, event: Event, updated_at: float) -> None: ...
+
     def close(self) -> None: ...
+
+    @property
+    def pending(self) -> int: ...
+
+    @property
+    def failures(self) -> int: ...
 
 
 class Pipeline:
@@ -436,10 +483,17 @@ class Pipeline:
         vehicle_detector: VehicleDetector | None = None,
         unattended_detector: UnattendedDetector | None = None,
         smoke_fire_detector: SmokeFireDetector | None = None,
+        weapon_interval_s: float = 0.0,
+        vehicle_interval_s: float = 0.0,
+        unattended_interval_s: float = 0.0,
+        smoke_fire_interval_s: float = 0.0,
+        event_update_interval_s: float = 1.0,
+        runtime_status_interval_s: float = 5.0,
         config_watcher: OverridesWatcher | None = None,
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
         event_writer: EventWriterProtocol | None = None,
+        pipeline_run_id: str | None = None,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -459,6 +513,71 @@ class Pipeline:
         self._unattended_detector = unattended_detector
         self._smoke_fire_detector = smoke_fire_detector
         self._frame_observer = frame_observer
+        self._event_update_interval_s = event_update_interval_s
+        self._runtime_status_interval_s = runtime_status_interval_s
+        self._pipeline_run_id = pipeline_run_id or uuid4().hex
+        self._last_event_persisted: dict[str, tuple[float, Severity, float | None]] = {}
+        self._last_runtime_report_at: float | None = None
+        self._last_inference_ms: float | None = None
+        self._last_frame_latency_ms: float | None = None
+        self._stop_requested = threading.Event()
+
+        producers = [TrackCandidateProducer(detector) for detector in self._detectors]
+        if self._weapon_detector is not None:
+            producers.append(
+                ScheduledProducer(
+                    CallableFrameProducer(
+                        "weapon",
+                        lambda context: self._weapon_detector.evaluate_frame(
+                            context.observations,
+                            context.image,
+                            camera_id=context.camera_id,
+                            now=context.timestamp,
+                        ),
+                    ),
+                    weapon_interval_s,
+                )
+            )
+        if self._vehicle_detector is not None:
+            producers.append(
+                ScheduledProducer(
+                    CallableFrameProducer(
+                        "vehicle",
+                        lambda context: self._vehicle_detector.evaluate_frame(
+                            context.image, camera_id=context.camera_id, now=context.timestamp
+                        ),
+                    ),
+                    vehicle_interval_s,
+                )
+            )
+        if self._unattended_detector is not None:
+            producers.append(
+                ScheduledProducer(
+                    CallableFrameProducer(
+                        "unattended",
+                        lambda context: self._unattended_detector.evaluate_frame(
+                            context.observations,
+                            context.image,
+                            camera_id=context.camera_id,
+                            now=context.timestamp,
+                        ),
+                    ),
+                    unattended_interval_s,
+                )
+            )
+        if self._smoke_fire_detector is not None:
+            producers.append(
+                ScheduledProducer(
+                    CallableFrameProducer(
+                        "smoke_fire",
+                        lambda context: self._smoke_fire_detector.evaluate_frame(
+                            context.image, camera_id=context.camera_id, now=context.timestamp
+                        ),
+                    ),
+                    smoke_fire_interval_s,
+                )
+            )
+        self._candidate_orchestrator = CandidateOrchestrator(producers)
 
         self._first_frame_timestamp: float | None = None
         self._last_frame_timestamp: float | None = None
@@ -493,6 +612,8 @@ class Pipeline:
     ) -> Pipeline:
         vehicle_objects, unattended_objects = build_object_detectors(config, source.id)
         repository = Repository(create_session_factory(db_path))
+        pipeline_run_id = uuid4().hex
+        provenance = build_event_provenance(config, source.id, pipeline_run_id)
         alert_manager = build_alert_manager(config)
         restore_alert_state(alert_manager, repository, source.id, config, now=time.time())
         return cls(
@@ -521,11 +642,21 @@ class Pipeline:
                 config, source.id, unattended_objects
             ),
             smoke_fire_detector=build_smoke_fire_detector(config),
+            weapon_interval_s=config.detectors.weapon.interval_s,
+            vehicle_interval_s=config.detectors.vehicle.interval_s,
+            unattended_interval_s=config.detectors.unattended.interval_s,
+            smoke_fire_interval_s=config.detectors.smoke_fire.interval_s,
+            event_update_interval_s=config.storage.event_update_interval_s,
+            runtime_status_interval_s=config.storage.runtime_status_interval_s,
             config_watcher=config_watcher,
             frame_observer=frame_observer,
             event_writer=AsyncEventWriter(
-                repository, Path(snapshot_dir), max_queue=config.storage.write_queue_size
+                repository,
+                Path(snapshot_dir),
+                max_queue=config.storage.write_queue_size,
+                provenance=provenance,
             ),
+            pipeline_run_id=pipeline_run_id,
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
@@ -533,7 +664,9 @@ class Pipeline:
         all_new_events: list[Event] = []
         processed = 0
         try:
-            while max_frames is None or processed < max_frames:
+            while (max_frames is None or processed < max_frames) and not (
+                self._stop_requested.is_set()
+            ):
                 frame = self._video_source.read(timeout=0.3)
                 if frame is None:
                     if self._video_source.ended:
@@ -546,9 +679,16 @@ class Pipeline:
             self.close()
         return all_new_events
 
+    def stop(self) -> None:
+        """`run()` dongusunu baska bir thread'den durdurur (coklu kamera denetleyicisi)."""
+        self._stop_requested.set()
+
     def close(self) -> None:
         """Bekleyen olay yazimlarini (snapshot + DB) tamamlar. Tekrar cagrilabilir."""
         self._event_writer.close()
+        if self._last_frame_timestamp is not None:
+            # Son durum (toplam kare, yazim hatasi) aralik beklenmeden kaydedilir.
+            self._report_runtime_if_due(self._last_frame_timestamp, force=True)
 
     def apply_schedule_update(self, config: SafeSchoolConfig) -> None:
         """Yeniden yuklenen config'teki zil/teneffus saatlerini calisan
@@ -572,50 +712,30 @@ class Pipeline:
         self._last_frame_timestamp = frame.timestamp
         self._frames_processed += 1
 
+        inference_started = time.monotonic()
         observations = self._tracker.track(frame.image, frame.timestamp, frame.index)
         self._track_buffer.update(observations, now=frame.timestamp)
 
-        candidates = []
-        for detector in self._detectors:
-            candidates.extend(
-                detector.evaluate(
-                    self._track_buffer.active_tracks(),
-                    camera_id=self._camera_id,
-                    now=frame.timestamp,
-                )
+        candidates = self._candidate_orchestrator.analyze(
+            FrameContext(
+                image=frame.image,
+                observations=observations,
+                tracks=self._track_buffer.active_tracks(),
+                camera_id=self._camera_id,
+                timestamp=frame.timestamp,
+                frame_index=frame.index,
             )
-
-        if self._weapon_detector is not None:
-            candidates.extend(
-                self._weapon_detector.evaluate_frame(
-                    observations, frame.image, camera_id=self._camera_id, now=frame.timestamp
-                )
-            )
-
-        if self._vehicle_detector is not None:
-            candidates.extend(
-                self._vehicle_detector.evaluate_frame(
-                    frame.image, camera_id=self._camera_id, now=frame.timestamp
-                )
-            )
-
-        if self._unattended_detector is not None:
-            candidates.extend(
-                self._unattended_detector.evaluate_frame(
-                    observations, frame.image, camera_id=self._camera_id, now=frame.timestamp
-                )
-            )
-
-        if self._smoke_fire_detector is not None:
-            candidates.extend(
-                self._smoke_fire_detector.evaluate_frame(
-                    frame.image, camera_id=self._camera_id, now=frame.timestamp
-                )
-            )
+        )
+        self._last_inference_ms = (time.monotonic() - inference_started) * 1000.0
 
         new_events = self._alert_manager.process(candidates, now=frame.timestamp)
         for event in new_events:
             self._event_writer.submit(frame.image, event, created_at=time.time())
+            self._last_event_persisted[event.event_key] = (
+                frame.timestamp,
+                event.severity,
+                event.ended_at,
+            )
             logger.info(
                 "Yeni olay: %s (kamera=%s, onem=%s, track=%s)",
                 event.event_type.value,
@@ -624,10 +744,58 @@ class Pipeline:
                 event.track_ids,
             )
 
+        new_event_keys = {event.event_key for event in new_events}
+        for event in self._alert_manager.drain_persistence_updates():
+            if event.event_key in new_event_keys:
+                continue
+            if self._should_persist_event_update(event, frame.timestamp):
+                self._event_writer.update(event, updated_at=time.time())
+            if event.ended_at is not None:
+                # Biten olay bir daha guncellenmez; takip sozlugu buyumesin.
+                self._last_event_persisted.pop(event.event_key, None)
+
         # Canli onizleme hook'u (snapshot'tan SONRA cagrilir; observer kareyi
         # kopyalayarak isaretler, ham frame.image degismez -- CLAUDE.md Bolum 3).
         if self._frame_observer is not None:
             self._frame_observer(frame, observations, new_events)
+        if frame.captured_monotonic is not None:
+            self._last_frame_latency_ms = (time.monotonic() - frame.captured_monotonic) * 1000.0
+        self._report_runtime_if_due(frame.timestamp)
         return new_events
+
+    def _should_persist_event_update(self, event: Event, now: float) -> bool:
+        previous = self._last_event_persisted.get(event.event_key)
+        if previous is None:
+            self._last_event_persisted[event.event_key] = (now, event.severity, event.ended_at)
+            return True
+        last_at, last_severity, last_ended_at = previous
+        immediate = event.severity != last_severity or event.ended_at != last_ended_at
+        if immediate or now - last_at >= self._event_update_interval_s:
+            self._last_event_persisted[event.event_key] = (now, event.severity, event.ended_at)
+            return True
+        return False
+
+    def _report_runtime_if_due(self, now: float, force: bool = False) -> None:
+        if (
+            not force
+            and self._last_runtime_report_at is not None
+            and now - self._last_runtime_report_at < self._runtime_status_interval_s
+        ):
+            return
+        self._last_runtime_report_at = now
+        self._repository.upsert_runtime_status(
+            RuntimeStatus(
+                camera_id=self._camera_id,
+                pipeline_run_id=self._pipeline_run_id,
+                last_frame_at=self._last_frame_timestamp,
+                frames_processed=self._frames_processed,
+                dropped_frames=int(getattr(self._video_source, "dropped_frames", 0)),
+                last_inference_ms=self._last_inference_ms,
+                event_queue_depth=int(getattr(self._event_writer, "pending", 0)),
+                event_write_failures=int(getattr(self._event_writer, "failures", 0)),
+                last_frame_latency_ms=self._last_frame_latency_ms,
+                updated_at=time.time(),
+            )
+        )
 
 

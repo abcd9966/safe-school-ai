@@ -1,4 +1,4 @@
-"""Duman/alev tespiti icin arayuz (CLAUDE.md Bolum 12.1, sira 5).
+"""Duman/alev tespiti icin arayuz (CLAUDE.md Bolum 2).
 
 El kirpintisi gerektiren WEAPON'in aksine duman/alev tam kare uzerinde
 calisir (bir kisiye bagli degildir). Hazir YOLO COCO siniflari bunu

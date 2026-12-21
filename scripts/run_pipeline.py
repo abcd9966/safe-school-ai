@@ -6,7 +6,10 @@ Iki mod var:
 - `--db` verildiginde: `safeschool.pipeline.Pipeline` ile tam uctan uca
   calisir (poz/takip -> dedektorler -> alarm yoneticisi -> SQLite kaydi,
   Faz 3-5). Olaylar veritabanina ve `--snapshot-dir`e (ham, anonimlestirilmemis
-  -- CLAUDE.md Bolum 3 madde 4 ile Faz 5 kararina gore) yazilir.
+  -- CLAUDE.md Bolum 3 madde 2 ile Faz 5 kararina gore) yazilir.
+- `--db` + `--all-sources`: config'teki TUM kaynaklar tek surecte, kamera
+  basina ayri thread'de calisir (`safeschool.supervisor`). Coken kamera
+  digerlerini durdurmadan yeniden baslatilir.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from safeschool.config_watcher import OverridesWatcher
 from safeschool.ingest.video_source import VideoSource
 from safeschool.logging_setup import setup_logging
 from safeschool.pipeline import Pipeline
+from safeschool.supervisor import MultiCameraSupervisor, PipelineFactory
 from safeschool.vision.pose_detector import SKELETON_EDGES, PersonObservation
 from safeschool.vision.tracker import PoseTracker
 
@@ -74,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--snapshot-dir", default="data/events", help="--db modu icin olay goruntuleri klasoru"
+    )
+    parser.add_argument(
+        "--all-sources",
+        action="store_true",
+        help="--db modu: config'teki tum kameralari tek surecte paralel calistir",
     )
     parser.add_argument(
         "--camera",
@@ -206,7 +215,48 @@ def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
     return observer
 
 
+def _run_all_sources(args: argparse.Namespace) -> int:
+    if args.source is not None or args.camera is not None or args.stream_port is not None:
+        raise SystemExit("--all-sources ile --source/--camera/--stream-port birlikte kullanilamaz")
+    config = load_config(args.config, overrides_path=args.overrides)
+
+    def factory_for(source: SourceConfig) -> PipelineFactory:
+        def build() -> Pipeline:
+            return Pipeline.from_config(
+                config=config,
+                source=source,
+                db_path=args.db,
+                snapshot_dir=args.snapshot_dir,
+                config_watcher=OverridesWatcher(
+                    args.config, args.overrides, poll_s=config.maintenance.overrides_poll_s
+                ),
+            )
+
+        return build
+
+    supervisor = MultiCameraSupervisor(
+        {source.id: factory_for(source) for source in config.sources},
+        restart_delays_s=config.supervisor.restart_delays_s,
+        max_restarts=config.supervisor.max_restarts,
+    )
+    logger.info("%d kamera baslatiliyor: %s", len(supervisor.camera_ids), supervisor.camera_ids)
+    new_events = supervisor.run()
+    for status in supervisor.statuses():
+        logger.info(
+            "Kamera %s: durum=%s, yeniden baslatma=%d, olay=%d%s",
+            status.camera_id,
+            status.state.value,
+            status.restarts,
+            status.events_created,
+            f", son hata={status.last_error}" if status.last_error else "",
+        )
+    logger.info("Toplam %d yeni olay olusturuldu.", len(new_events))
+    return 0
+
+
 def _run_full_pipeline(args: argparse.Namespace) -> int:
+    if args.all_sources:
+        return _run_all_sources(args)
     config = load_config(args.config, overrides_path=args.overrides)
     if not config.sources:
         raise SystemExit(f"{args.config} icinde hic kaynak tanimli degil")

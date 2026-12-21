@@ -1,4 +1,4 @@
-"""Duvar veya citten tirmanma tespiti (CLAUDE.md Bolum 12.1, sira 2).
+"""Duvar veya citten tirmanma tespiti (CLAUDE.md Bolum 2).
 
 Cit hatti, var olan bolge poligonlarindan (`zones`, ince bir poligon
 olarak cizilebilir) biri olarak tanimlanir. Su kosullarin TUMU gerekir:

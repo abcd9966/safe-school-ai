@@ -2,7 +2,7 @@
 
 Poz modelinden (PoseDetector/PoseTracker) farkli olarak bu modul kisi
 disindaki nesneleri (arac, sirt cantasi vb.) tanir. `VEHICLE` (CLAUDE.md
-Bolum 12.1, sira 1) ve ileride `UNATTENDED` (sirt cantasi/canta/bavul)
+Bolum 2) ve ileride `UNATTENDED` (sirt cantasi/canta/bavul)
 bu ortak altyapiyi kullanir.
 """
 

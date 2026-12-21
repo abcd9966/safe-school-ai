@@ -34,18 +34,50 @@ class EventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    event_key: str | None = None
     camera_id: str
     event_type: str
     severity: str
     status: str
     score: float
     started_at: float
+    last_seen_at: float | None = None
     ended_at: float | None
     created_at: float
+    updated_at: float | None = None
     zone_name: str | None
     track_ids: list[int]
     snapshot_path: str | None
     details: dict
+    model_version: str | None = None
+    config_hash: str | None = None
+    zone_version: str | None = None
+    pipeline_run_id: str | None = None
+
+
+class RuntimeStatusOut(BaseModel):
+    camera_id: str
+    pipeline_run_id: str
+    last_frame_at: float | None
+    frames_processed: int
+    dropped_frames: int
+    last_inference_ms: float | None
+    event_queue_depth: int
+    event_write_failures: int = 0
+    last_frame_latency_ms: float | None = None
+    updated_at: float
+    # updated_at, storage.runtime_stale_after_s'den eskiyse True.
+    stale: bool = False
+
+
+class ReadinessOut(BaseModel):
+    """`/health/ready`: uygulama ayakta mi degil, sistem is gorebilir mi?"""
+
+    status: Literal["ok", "degraded", "unavailable"]
+    database: bool
+    pending_outbox: int
+    reasons: list[str]
+    cameras: list[RuntimeStatusOut]
 
 
 class EventStatusUpdate(BaseModel):

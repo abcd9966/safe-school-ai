@@ -17,7 +17,7 @@ from safeschool.api.routes import events as events_routes
 from safeschool.api.routes import health as health_routes
 from safeschool.api.routes import users as users_routes
 from safeschool.api.routes import ws as ws_routes
-from safeschool.config import SafeSchoolConfig, load_config
+from safeschool.config import SafeSchoolConfig, StorageConfig, load_config
 from safeschool.maintenance import run_maintenance
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
@@ -63,6 +63,7 @@ def create_app(db_path: str, config: SafeSchoolConfig | None = None) -> FastAPI:
         ),
     )
     app.state.repository = Repository(create_session_factory(db_path))
+    app.state.storage_config = config.storage if config is not None else StorageConfig()
 
     app.include_router(health_routes.router)
     app.include_router(events_routes.router)

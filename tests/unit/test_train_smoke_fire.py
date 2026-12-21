@@ -96,7 +96,7 @@ def test_build_dataset_raises_when_no_images_at_all(tmp_path: Path) -> None:
 
 
 def test_train_smoke_fire_end_to_end_with_tiny_synthetic_dataset(tmp_path: Path) -> None:
-    """CLAUDE.md Bolum 12.1 kabul kriteri: egitim scripti kucuk bir ornek
+    """CLAUDE.md Bolum 2 kabul kriteri: egitim scripti kucuk bir ornek
     setle uctan uca calisiyor. Sentetik (gercek duman/alev icermeyen) kucuk
     goruntulerle, gercek bir YOLO ince-ayar dongusu (1 epoch) calistirir."""
     source = _make_labeled_source(tmp_path / "source1")

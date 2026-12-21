@@ -1,4 +1,4 @@
-"""Duman/alev belirtisi (SMOKE_FIRE) tespiti (CLAUDE.md Bolum 12.1, sira 5).
+"""Duman/alev belirtisi (SMOKE_FIRE) tespiti (CLAUDE.md Bolum 2).
 
 `VEHICLE`/`WEAPON` gibi tam kareye erismesi gereken bir dedektordur, bu
 yuzden `BaseDetector` arayuzunu uygulamaz. Belirli bir bolgeyle veya kisiyle
@@ -10,7 +10,7 @@ AYRICA uygulanmaz: diger naif dedektorlerle (VEHICLE, WEAPON) aynı desen
 izlenir -- kosul her tick'te yeniden degerlendirilir ve aday yeniden
 uretilir; zamansal dogrulama (k-of-n) ve cooldown `alerts/manager.py`'nin
 sorumlulugundadir. Onem her zaman KRITIK'tir ve insan dogrulamasi gerekir
-(sistem kendisi 112 aramaz, CLAUDE.md madde 6).
+(sistem kendisi 112 aramaz, CLAUDE.md Bolum 3 madde 4).
 """
 
 from __future__ import annotations

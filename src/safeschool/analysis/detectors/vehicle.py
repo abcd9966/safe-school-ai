@@ -1,4 +1,4 @@
-"""Okul saatinde bahceye arac girisi tespiti (CLAUDE.md Bolum 12.1, sira 1).
+"""Okul saatinde bahceye arac girisi tespiti (CLAUDE.md Bolum 2).
 
 Diger kisi-tabanli dedektorlerden (BaseDetector, keypoint/bbox gecmisi)
 farkli olarak bu dedektor genel nesne tespitine (YOLO'nun hazir COCO

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from uuid import uuid4
 
 
 class Severity(StrEnum):
@@ -21,7 +22,7 @@ class EventType(StrEnum):
     FIGHT = "FIGHT"
     CROWD = "CROWD"
     WEAPON = "WEAPON"
-    # CLAUDE.md Bolum 12.1 (oncelik sirasiyla)
+    # CLAUDE.md Bolum 2 (oncelik sirasiyla)
     VEHICLE = "VEHICLE"
     CLIMB = "CLIMB"
     PANIC = "PANIC"
@@ -81,3 +82,8 @@ class Event:
     last_seen_at: float
     zone_name: str | None = None
     details: dict[str, float | int | str | bool] = field(default_factory=dict)
+    # `id` alarm yoneticisinin surec-ici sayacidir. DB kaydi ve outbox'un
+    # yeniden baslatmalar arasinda guvenle eslesebilmesi icin kalici anahtar
+    # ayri tutulur; SQLite'nin sayisal primary key'ine bagimli degildir.
+    event_key: str = field(default_factory=lambda: uuid4().hex)
+    ended_at: float | None = None

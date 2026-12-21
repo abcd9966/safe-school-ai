@@ -60,13 +60,13 @@ detectors:
     min_dwell_s: 2.0
     max_gap_s: 0.3
   climb:
-    # CLAUDE.md Bolum 12.1, sira 2. Cit hatti `zones` altinda ince bir
+    # CLAUDE.md Bolum 2. Cit hatti `zones` altinda ince bir
     # poligon olarak tanimlanir. Topu almak icin kisaca cite uzanmayi
     # (sure/yukseklik esiginin altinda kalir) elemek icin ikisi birlikte.
     min_duration_s: 1.0
     min_rise_ratio: 0.5
   panic:
-    # CLAUDE.md Bolum 12.1, sira 3: ortalama hizda ani artis (son 1s'nin
+    # CLAUDE.md Bolum 2: ortalama hizda ani artis (son 1s'nin
     # ondeki 1s'ye orani >= 3x) VE kisilerin >= %60'inin ortak merkezden
     # disa dogru hareket etmesi birlikte gerekir. Zil saatlerinde esik
     # 2x yukseltilir (teneffus kosusmasi panikle karismamali).
@@ -78,7 +78,7 @@ detectors:
     bell_times: []
     bell_time_speed_multiplier: 2.0
   unattended:
-    # CLAUDE.md Bolum 12.1, sira 4: cok yuksek yanlis alarm riski (teneffuste
+    # CLAUDE.md Bolum 2: cok yuksek yanlis alarm riski (teneffuste
     # yerde duran cantalar) nedeniyle yalnizca `zones` altinda tanimli
     # bolgelerde VE okul saati DISINDA calisir.
     model_weights: yolo11n.pt
@@ -98,13 +98,13 @@ detectors:
     crop_size_ratio: 0.5
     enabled_cameras: []
   smoke_fire:
-    # CLAUDE.md Bolum 12.1, sira 5: hazir YOLO bunu bilmiyor, D-Fire gibi
+    # CLAUDE.md Bolum 2: hazir YOLO bunu bilmiyor, D-Fire gibi
     # acik bir veri setiyle (lisansi kontrol edilerek) egitilmis ozel bir
     # model gerekir. model_weights=null oldugu surece devre disidir.
     model_weights: null
     conf: 0.5
   vehicle:
-    # CLAUDE.md Bolum 12.1, sira 1: hazir COCO siniflari (car, truck,
+    # CLAUDE.md Bolum 2: hazir COCO siniflari (car, truck,
     # motorcycle, bus) kullanir, ozel egitim gerekmez -- bu yuzden
     # (WEAPON'in aksine) varsayilan olarak acik. Yalnizca `zones` altinda
     # tanimli bolgesi olan kameralarda calisir.
@@ -125,6 +125,6 @@ privacy:
   save_clips: false
 
 retention:
-  # null = kalici sakla, otomatik silme yok (CLAUDE.md Bolum 3, madde 4).
+  # null = kalici sakla, otomatik silme yok (CLAUDE.md Bolum 3, madde 2).
   # Bir tam sayi verilirse o kadar gun sonra otomatik silme devreye girer.
   days: null

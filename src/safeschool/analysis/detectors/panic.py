@@ -1,4 +1,4 @@
-"""Ani dagilma / kosusma (PANIC) tespiti (CLAUDE.md Bolum 12.1, sira 3).
+"""Ani dagilma / kosusma (PANIC) tespiti (CLAUDE.md Bolum 2).
 
 Iki kosul BIRLIKTE gerekir:
 - Takip edilen kisilerin ortalama hizinda, kisa bir referans penceresine

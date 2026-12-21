@@ -120,6 +120,10 @@ class AlertManager:
         self._timeout_s = timeout_min * 60.0
         self._states: dict[Key, _TrackingState] = {}
         self._all_events: dict[int, Event] = {}
+        # Pipeline bu listeyi bosaltarak kalici olay kaydini asenkron yazar.
+        # Event nesnesi ayni surec icinde mutable oldugu icin anahtar bazli
+        # sozluk, ayni olay icin kuyruga gereksiz kopya eklenmesini onler.
+        self._dirty_events: dict[str, Event] = {}
         self._next_id = 1
 
     def process(self, candidates: Sequence[EventCandidate], now: float) -> list[Event]:
@@ -156,14 +160,26 @@ class AlertManager:
                 state.event.details = candidate.details
                 if _SEVERITY_RANK[candidate.severity] > _SEVERITY_RANK[state.event.severity]:
                     state.event.severity = candidate.severity
+                self._mark_dirty(state.event)
                 continue
             if self._is_confirmed(state, candidate.event_type, now):
                 event = self._create_event(candidate, now)
                 state.event = event
                 new_events.append(event)
+                self._mark_dirty(event)
 
         self._prune_stale(now)
         return new_events
+
+    def drain_persistence_updates(self) -> list[Event]:
+        """Kalici depoya yazilmasi gereken olaylari dondurup listeyi bosaltir.
+
+        Alarm motoru disk/DB ayrintilarini bilmez. Pipeline bu metotla yalnizca
+        olusan veya durumu degisen olaylari alir ve uygun writer'a yollar.
+        """
+        updates = list(self._dirty_events.values())
+        self._dirty_events.clear()
+        return updates
 
     def restore_active_events(self, events: Sequence[Event], now: float) -> int:
         """Onceki oturumdan kalan aktif olaylarin cooldown durumunu geri yukler.
@@ -192,6 +208,8 @@ class AlertManager:
                 last_candidate_at=event.last_seen_at,
                 first_candidate_at=event.started_at,
             )
+            self._all_events[event.id] = event
+            self._next_id = max(self._next_id, event.id + 1)
             restored += 1
         return restored
 
@@ -223,6 +241,9 @@ class AlertManager:
         self._all_events[event.id] = event
         return event
 
+    def _mark_dirty(self, event: Event) -> None:
+        self._dirty_events[event.event_key] = event
+
     def _prune_stale(self, now: float) -> None:
         """`cooldown_s`den uzun suredir hic aday gelmeyen key'lerin
         takibini durdurur: boylece ayni durum kisa bir aradan sonra tekrar
@@ -235,7 +256,12 @@ class AlertManager:
             and (now - state.last_candidate_at) > self._cooldown_s
         ]
         for key in stale:
-            del self._states[key]
+            state = self._states.pop(key)
+            if state.event is not None and state.event.ended_at is None:
+                # Olayin son goruldugu an, cooldown'un bittigi an degil son
+                # aday zamanidir. Bu, raporlarda gercek olay suresini korur.
+                state.event.ended_at = state.last_candidate_at
+                self._mark_dirty(state.event)
 
     def check_timeouts(self, now: float) -> list[Event]:
         """`timeout_min` icinde kimse bakmayan YENI olaylari ZAMAN_ASIMI'na

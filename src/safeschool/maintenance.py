@@ -7,7 +7,7 @@
   silinir (`privacy.retention.delete_expired_snapshots`).
 
 Her degisiklik `audit_log`'a "sistem" kullanicisiyla yazilir (CLAUDE.md
-Bolum 3, madde 5). Sistem hicbir olayi DOGRULANDI yapmaz (madde 6).
+Bolum 3, madde 3). Sistem hicbir olayi DOGRULANDI yapmaz (madde 4).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def run_maintenance(
     repository: Repository, config: SafeSchoolConfig, now: float
 ) -> MaintenanceResult:
     cutoff = now - config.alerts.timeout_min * _SECONDS_PER_MINUTE
-    timed_out = repository.timeout_new_events_created_before(cutoff)
+    timed_out = repository.timeout_new_events_created_before(cutoff, now=now)
     for event_id in timed_out:
         repository.log_audit(
             user=SYSTEM_USER, action="durum_degisti:ZAMAN_ASIMI", event_id=event_id, timestamp=now

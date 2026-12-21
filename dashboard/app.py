@@ -2,7 +2,7 @@
 
 CLAUDE.md Bolum 4: panel FastAPI uzerinden olaylara erisir, SQLite'a
 dogrudan baglanmaz. Tum metinler Turkce ve suclayici olmayan bir dille
-yazilir (CLAUDE.md Bolum 3 madde 7): "Olası düşme tespit edildi — kontrol
+yazilir (CLAUDE.md Bolum 3 madde 5): "Olası düşme tespit edildi — kontrol
 ediniz" gibi.
 
 Sayfalar: Canlı, Olaylar, Metrikler, Sistem, Ayarlar.

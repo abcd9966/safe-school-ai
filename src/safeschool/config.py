@@ -125,7 +125,7 @@ class IntrusionDetectorConfig(BaseModel):
 
 
 class ClimbDetectorConfig(BaseModel):
-    """CLAUDE.md Bolum 12.1, sira 2. Cit hatti, var olan `zones` poligonlarindan
+    """CLAUDE.md Bolum 2. Cit hatti, var olan `zones` poligonlarindan
     biri (ince bir poligon olarak cizilebilir). `min_duration_s`/
     `min_rise_ratio`, topu almak icin cite kisaca uzanmayla gercek
     tirmanmayi ayirmak icin kullanilir."""
@@ -158,12 +158,15 @@ class WeaponDetectorConfig(BaseModel):
     # El kirpintisi boyutu, kisinin bbox yuksekligine gore normalize edilir
     # (CLAUDE.md: "bilek cevresi, kisi boyuna gore normalize").
     crop_size_ratio: float = Field(default=0.5, gt=0)
+    # ROI modeli her pose karesinde calismak zorunda degildir. Atlanan
+    # karelerde analiz katmani son sonucu kisa sureli cache'ler.
+    interval_s: float = Field(default=0.1, ge=0)
     enabled_cameras: list[str] = Field(default_factory=list)
     posture: WeaponPostureConfig = Field(default_factory=WeaponPostureConfig)
 
 
 class PanicDetectorConfig(BaseModel):
-    """CLAUDE.md Bolum 12.1, sira 3. Ortalama hizda ani artis VE hareketin
+    """CLAUDE.md Bolum 2. Ortalama hizda ani artis VE hareketin
     ortak bir merkezden disa dogru acilmasi birlikte aranir; sadece hiz
     artisi (hep beraber ayni yone kosma) veya sadece yakinlasma (ayni
     kapiya kosusma) PANIC uretmez."""
@@ -182,25 +185,27 @@ class PanicDetectorConfig(BaseModel):
 
 
 class SmokeFireDetectorConfig(BaseModel):
-    """CLAUDE.md Bolum 12.1, sira 5. `model_weights=None` oldugu surece
+    """CLAUDE.md Bolum 2. `model_weights=None` oldugu surece
     modul devre disidir (varsayilan): D-Fire gibi acik bir veri setiyle
     (lisansi kontrol edilerek) egitilmis bir model olmadan pilotta acilmaz."""
 
     model_weights: str | None = None
     conf: float = Field(default=0.5, gt=0, le=1)
+    interval_s: float = Field(default=0.2, ge=0)
 
 
 class VehicleDetectorConfig(BaseModel):
-    """CLAUDE.md Bolum 12.1, sira 1. Hazir COCO siniflarini (car, truck,
+    """CLAUDE.md Bolum 2. Hazir COCO siniflarini (car, truck,
     motorcycle, bus) kullanir; ozel egitim gerekmez, bu yuzden (WEAPON'in
     aksine) varsayilan olarak acik olabilir."""
 
     model_weights: str = "yolo11n.pt"
     conf: float = Field(default=0.4, gt=0, le=1)
+    interval_s: float = Field(default=0.2, ge=0)
 
 
 class UnattendedDetectorConfig(BaseModel):
-    """CLAUDE.md Bolum 12.1, sira 4. Cok yuksek yanlis alarm riski nedeniyle
+    """CLAUDE.md Bolum 2. Cok yuksek yanlis alarm riski nedeniyle
     yalnizca secili bolgelerde VE okul saati DISINDA calisir (teneffuste
     yerde duran canta/sirt cantasi normaldir ve bu saatlerde alarm uretmez).
     """
@@ -218,6 +223,7 @@ class UnattendedDetectorConfig(BaseModel):
     # Nesne bu kadar saniye tespit edilemezse (oklüzyon/flicker) izlemesi
     # birakilir.
     max_missed_s: float = Field(gt=0)
+    interval_s: float = Field(default=0.2, ge=0)
 
 
 class DetectorsConfig(BaseModel):
@@ -278,6 +284,16 @@ class StorageConfig(BaseModel):
     # Snapshot + DB yazimini yapan arka plan thread'inin kuyruk boyu. Dolarsa
     # ana dongu bekler (olay kaybedilmez).
     write_queue_size: int = Field(default=64, gt=0)
+    # Ayni olay her karede degisebildigi icin DB checkpoint frekansi ayrica
+    # sinirlanir; bitis ve onem artisi her zaman hemen yazilir.
+    event_update_interval_s: float = Field(default=1.0, gt=0)
+    # Pipeline saglik metriklerinin SQLite'a yazilma araligi.
+    runtime_status_interval_s: float = Field(default=5.0, gt=0)
+    # /health/ready: bir kameranin durum kaydi bundan eskiyse "bayat" sayilir
+    # (pipeline durmus, kamera kopmus veya donmus olabilir).
+    runtime_stale_after_s: float = Field(default=20.0, gt=0)
+    # WebSocket istemcilerinin outbox'u yoklama araligi.
+    outbox_poll_interval_s: float = Field(default=0.5, gt=0)
 
 
 class MaintenanceConfig(BaseModel):
@@ -286,6 +302,23 @@ class MaintenanceConfig(BaseModel):
     interval_s: float = Field(default=60.0, gt=0)
     # Pipeline'in configs/overrides.yaml degisikligini kontrol etme araligi.
     overrides_poll_s: float = Field(default=5.0, gt=0)
+
+
+class SupervisorConfig(BaseModel):
+    """Coklu kamera denetleyicisi (safeschool.supervisor)."""
+
+    # Coken kamera pipeline'i bu araliklarla yeniden kurulur; son deger
+    # sonraki tum denemelerde tekrar kullanilir.
+    restart_delays_s: list[float] = Field(default_factory=lambda: [1.0, 5.0, 15.0, 60.0])
+    # None: sinirsiz deneme (sahada kamera kendiliginden geri gelebilir).
+    max_restarts: int | None = Field(default=None, ge=0)
+
+    @field_validator("restart_delays_s")
+    @classmethod
+    def _delays_positive(cls, delays: list[float]) -> list[float]:
+        if not delays or any(delay <= 0 for delay in delays):
+            raise ValueError("restart_delays_s bos olamaz ve pozitif olmalidir")
+        return delays
 
 
 class SafeSchoolConfig(BaseModel):
@@ -299,6 +332,7 @@ class SafeSchoolConfig(BaseModel):
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    supervisor: SupervisorConfig = Field(default_factory=SupervisorConfig)
 
     @field_validator("zones")
     @classmethod

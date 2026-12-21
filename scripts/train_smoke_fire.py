@@ -1,5 +1,5 @@
 """Duman/alev veri setlerini YOLO formatinda birlestirip ince ayar
-(fine-tune) egitimi yapan script (CLAUDE.md Bolum 12.1, sira 5).
+(fine-tune) egitimi yapan script (CLAUDE.md Bolum 2).
 
 Beklenen girdi yapisi: her kaynak klasor zaten YOLO formatinda
 (`images/`, `labels/`) olmalidir -- `images/<ad>.jpg` + `labels/<ad>.txt`

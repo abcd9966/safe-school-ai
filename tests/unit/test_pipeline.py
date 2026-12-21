@@ -433,3 +433,38 @@ def test_missing_fight_verifier_falls_back_to_rule_only(tmp_path: Path) -> None:
     config = load_config("configs/default.yaml", overrides_path=overrides)
     fight = next(d for d in build_detectors(config, "bahce_1") if isinstance(d, FightDetector))
     assert fight._verifier is None
+
+
+def test_pipeline_persists_event_lifecycle_and_runtime_status(tmp_path: Path) -> None:
+    pipeline = _build_pipeline(tmp_path, _fall_observations())
+
+    pipeline.run()
+
+    records = pipeline.repository.list_events(camera_id="bahce_1")
+    assert records
+    # Olay ilk yazildiktan sonra son gorulme ani DB'de checkpoint'lenir.
+    assert any(record.last_seen_at > record.started_at for record in records)
+    statuses = pipeline.repository.list_runtime_statuses()
+    assert len(statuses) == 1
+    assert statuses[0].camera_id == "bahce_1"
+    assert statuses[0].frames_processed == len(_fall_observations())
+    assert statuses[0].event_write_failures == 0
+
+
+def test_pipeline_reports_capture_to_processed_latency(tmp_path: Path) -> None:
+    import time as time_module
+
+    pipeline = _build_pipeline(tmp_path, [])
+    frame = Frame(
+        image=np.zeros((4, 4, 3), dtype=np.uint8),
+        timestamp=100.0,
+        index=0,
+        captured_monotonic=time_module.monotonic() - 0.25,
+    )
+
+    pipeline.process_frame(frame)
+    pipeline.close()
+
+    status = pipeline.repository.list_runtime_statuses()[0]
+    assert status.last_frame_latency_ms is not None
+    assert status.last_frame_latency_ms >= 250.0

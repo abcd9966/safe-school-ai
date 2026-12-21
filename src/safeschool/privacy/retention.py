@@ -1,6 +1,6 @@
 """Suresi dolan olay goruntulerini (snapshot) diskten silen temizlik gorevi.
 
-CLAUDE.md Bolum 3, madde 4: `retention.days` config'de `null` ise
+CLAUDE.md Bolum 3, madde 2: `retention.days` config'de `null` ise
 (varsayilan: kalici saklama) bu gorev hicbir sey silmez. Bir tam sayi
 verilmisse, o gunden eski olaylarin snapshot dosyalari silinir; olay
 kaydi (meta veri) kalir, yalnizca `snapshot_path` temizlenir.
