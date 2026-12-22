@@ -36,6 +36,8 @@ def _to_out(item: RuntimeStatus, now: float, stale_after_s: float) -> RuntimeSta
         event_queue_depth=item.event_queue_depth,
         event_write_failures=item.event_write_failures,
         last_frame_latency_ms=item.last_frame_latency_ms,
+        load_shedding_active=item.load_shedding_active,
+        processing_ms=item.processing_ms,
         updated_at=item.updated_at,
         stale=(now - item.updated_at) > stale_after_s,
     )
@@ -78,6 +80,10 @@ def readiness(
         if camera.event_write_failures:
             reasons.append(
                 f"{camera.camera_id}: {camera.event_write_failures} olay yazim hatasi"
+            )
+        if camera.load_shedding_active and not camera.stale:
+            reasons.append(
+                f"{camera.camera_id}: yuk altinda, seyreklestirilebilir moduller yavaslatildi"
             )
     return ReadinessOut(
         status="degraded" if reasons else "ok",

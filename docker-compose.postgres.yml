@@ -1,0 +1,43 @@
+# Istege bagli PostgreSQL. SQLite yerine bunu kullanmak icin:
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+# Parola .env dosyasindan (SAFESCHOOL_DB_PASSWORD) okunur; repoya yazilmaz.
+# Sema ilk acilista Alembic gecisleriyle otomatik olusur.
+
+x-pg-env: &pg-env
+  SAFESCHOOL_DB: postgresql+psycopg://safeschool:${SAFESCHOOL_DB_PASSWORD:?SAFESCHOOL_DB_PASSWORD tanimlayin}@db:5432/safeschool
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: safeschool
+      POSTGRES_PASSWORD: ${SAFESCHOOL_DB_PASSWORD:?SAFESCHOOL_DB_PASSWORD tanimlayin}
+      POSTGRES_DB: safeschool
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safeschool"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    environment: *pg-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  dashboard:
+    environment:
+      <<: *pg-env
+      SAFESCHOOL_API_URL: http://api:8000
+
+  pipeline:
+    environment: *pg-env
+    command:
+      ["sh", "-c",
+       "python scripts/run_pipeline.py --all-sources --db \"$$SAFESCHOOL_DB\" --config /app/configs/default.yaml"]
+
+volumes:
+  pg_data:

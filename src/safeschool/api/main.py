@@ -13,11 +13,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from safeschool.api.rate_limit import TokenBucketLimiter, rate_limit_middleware
 from safeschool.api.routes import events as events_routes
 from safeschool.api.routes import health as health_routes
+from safeschool.api.routes import metrics as metrics_routes
 from safeschool.api.routes import users as users_routes
 from safeschool.api.routes import ws as ws_routes
-from safeschool.config import SafeSchoolConfig, StorageConfig, load_config
+from safeschool.config import ApiConfig, SafeSchoolConfig, StorageConfig, load_config
 from safeschool.maintenance import run_maintenance
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.repository import Repository
@@ -62,10 +64,17 @@ def create_app(db_path: str, config: SafeSchoolConfig | None = None) -> FastAPI:
             "-- olay listeleme, detay, durum guncelleme ve canli uyarilar."
         ),
     )
-    app.state.repository = Repository(create_session_factory(db_path))
-    app.state.storage_config = config.storage if config is not None else StorageConfig()
+    storage_config = config.storage if config is not None else StorageConfig()
+    api_config = config.api if config is not None else ApiConfig()
+    app.state.repository = Repository(create_session_factory(storage_config.db_url or db_path))
+    app.state.storage_config = storage_config
+    app.state.api_config = api_config
+    if api_config.rate_limit_per_minute is not None:
+        limiter = TokenBucketLimiter(api_config.rate_limit_per_minute, api_config.rate_limit_burst)
+        app.middleware("http")(rate_limit_middleware(limiter))
 
     app.include_router(health_routes.router)
+    app.include_router(metrics_routes.router)
     app.include_router(events_routes.router)
     app.include_router(ws_routes.router)
     app.include_router(users_routes.router)

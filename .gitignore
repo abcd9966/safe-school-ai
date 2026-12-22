@@ -26,3 +26,6 @@ results*/
 
 # Dashboard'in yazdigi siteye-ozel runtime config
 configs/overrides.yaml
+
+# Yerel gizli ayarlar (ornek: SAFESCHOOL_DB_PASSWORD)
+.env

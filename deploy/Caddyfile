@@ -1,0 +1,39 @@
+# SAFE SCHOOL AI - yerel TLS ters vekil (Caddy).
+#
+# `tls internal`: Caddy kendi yerel sertifika otoritesini (CA) uretir; internet
+# veya dis CA gerekmez (CLAUDE.md Bolum 3 madde 6). Tarayicilarin uyari
+# vermemesi icin CA koku bir kez okul bilgisayarlarina guvenilir olarak
+# eklenir: docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .
+#
+# Yonlendirme:
+#   https://<host>/        -> Streamlit panel
+#   https://<host>/api/*   -> FastAPI (REST + /api/ws/alerts WebSocket)
+{
+	admin off
+}
+
+{$SAFESCHOOL_HOST:localhost} {
+	tls internal
+	encode gzip
+
+	# Istek govdesi siniri: API yalnizca kucuk JSON govdeleri kabul eder.
+	request_body {
+		max_size 1MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy dashboard:8501
+	}
+}

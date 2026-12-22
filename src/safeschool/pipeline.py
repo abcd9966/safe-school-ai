@@ -45,7 +45,9 @@ from safeschool.analysis.runtime import (
     CallableFrameProducer,
     CandidateOrchestrator,
     FrameContext,
+    LoadGovernor,
     ScheduledProducer,
+    SheddableProducer,
     TrackCandidateProducer,
 )
 from safeschool.analysis.track_buffer import TrackBuffer
@@ -56,6 +58,7 @@ from safeschool.ingest.video_source import Frame, VideoSource
 from safeschool.storage.db import create_session_factory
 from safeschool.storage.event_writer import AsyncEventWriter, SyncEventWriter
 from safeschool.storage.repository import EventProvenance, Repository, RuntimeStatus
+from safeschool.vision.inference import ModelRegistry
 from safeschool.vision.object_detector import (
     ConfidenceFilteredDetector,
     FrameCachedObjectDetector,
@@ -298,7 +301,66 @@ def restore_alert_state(
     return restored
 
 
-def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDetector | None:
+def _shared(
+    registry: ModelRegistry | None,
+    weights: str,
+    conf: float,
+    config: SafeSchoolConfig,
+    *,
+    batched: bool = True,
+):  # noqa: ANN202 - Predictor | None
+    """Registry varsa paylasilan modeli, yoksa None (sarmalayici kendi modelini yukler)."""
+    if registry is None:
+        return None
+    return registry.get(
+        weights, conf=conf, device=config.model.device, half=config.model.half, batched=batched
+    )
+
+
+# Bir uretici hangi olay turlerini uretir: yuk politikasinda yalnizca TUM turleri
+# seyreklestirilebilir olan uretici seyreklesir. Listede olmayan uretici korunur.
+PRODUCER_EVENT_TYPES: dict[str, frozenset[EventType]] = {
+    "IntrusionDetector": frozenset({EventType.INTRUSION}),
+    "FallDetector": frozenset({EventType.FALL, EventType.IMMOBILE}),
+    "CrowdDetector": frozenset({EventType.CROWD}),
+    "FightDetector": frozenset({EventType.FIGHT}),
+    "VolumeFightDetector": frozenset({EventType.FIGHT}),
+    "ClimbDetector": frozenset({EventType.CLIMB}),
+    "PanicDetector": frozenset({EventType.PANIC}),
+    "weapon": frozenset({EventType.WEAPON}),
+    "vehicle": frozenset({EventType.VEHICLE}),
+    "unattended": frozenset({EventType.UNATTENDED}),
+    "smoke_fire": frozenset({EventType.SMOKE_FIRE}),
+}
+
+
+def is_sheddable(producer_name: str, sheddable: frozenset[EventType]) -> bool:
+    types = PRODUCER_EVENT_TYPES.get(producer_name)
+    return bool(types) and types <= sheddable
+
+
+def build_load_governor(
+    config: SafeSchoolConfig, source: SourceConfig, realtime: bool = True
+) -> LoadGovernor | None:
+    """Kaynagin kare butcesine (1 / max_fps) gore yuk yoneticisi kurar.
+
+    Beklemesiz tekrar oynatmada (realtime=False) kurulmaz: orada amac
+    deterministik sonuctur, gercek zaman butcesi yoktur."""
+    shedding = config.load_shedding
+    if not shedding.enabled or not shedding.sheddable or not realtime:
+        return None
+    return LoadGovernor(
+        frame_budget_ms=1000.0 / source.max_fps,
+        enter_ratio=shedding.enter_ratio,
+        exit_ratio=shedding.exit_ratio,
+        enter_after_s=shedding.enter_after_s,
+        exit_after_s=shedding.exit_after_s,
+    )
+
+
+def build_weapon_detector(
+    config: SafeSchoolConfig, camera_id: str, registry: ModelRegistry | None = None
+) -> WeaponDetector | None:
     """WEAPON modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2.1):
     yalnizca bir model agirligi tanimliysa VE bu kamera
     `enabled_cameras` icindeyse kurulur."""
@@ -326,6 +388,9 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
             conf=weapon_config.conf,
             device=config.model.device,
             half=config.model.half,
+            predictor=_shared(
+                registry, weapon_config.model_weights, weapon_config.conf, config, batched=False
+            ),
         ),
         crop_size_ratio=weapon_config.crop_size_ratio,
         keypoint_conf_threshold=config.model.keypoint_conf_threshold,
@@ -335,7 +400,9 @@ def build_weapon_detector(config: SafeSchoolConfig, camera_id: str) -> WeaponDet
     )
 
 
-def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | None:
+def build_smoke_fire_detector(
+    config: SafeSchoolConfig, registry: ModelRegistry | None = None
+) -> SmokeFireDetector | None:
     """SMOKE_FIRE modulu varsayilan olarak kapalidir (CLAUDE.md Bolum 2):
     yalnizca bir model agirligi tanimliysa kurulur. WEAPON'in aksine belirli
     kameralara kisitlanmaz (yangin herhangi bir kamerada olusabilir)."""
@@ -349,12 +416,15 @@ def build_smoke_fire_detector(config: SafeSchoolConfig) -> SmokeFireDetector | N
             conf=smoke_fire_config.conf,
             device=config.model.device,
             half=config.model.half,
+            predictor=_shared(
+                registry, smoke_fire_config.model_weights, smoke_fire_config.conf, config
+            ),
         )
     )
 
 
 def build_object_detectors(
-    config: SafeSchoolConfig, camera_id: str
+    config: SafeSchoolConfig, camera_id: str, registry: ModelRegistry | None = None
 ) -> tuple[ObjectDetectorProtocol | None, ObjectDetectorProtocol | None]:
     """VEHICLE ve UNATTENDED icin (vehicle, unattended) nesne dedektorlerini kurar.
 
@@ -369,12 +439,14 @@ def build_object_detectors(
     device = config.model.device
 
     if vehicle_config.model_weights == unattended_config.model_weights:
+        shared_conf = min(vehicle_config.conf, unattended_config.conf)
         shared = FrameCachedObjectDetector(
             YoloObjectDetector(
                 weights=vehicle_config.model_weights,
-                conf=min(vehicle_config.conf, unattended_config.conf),
+                conf=shared_conf,
                 device=device,
                 half=config.model.half,
+                predictor=_shared(registry, vehicle_config.model_weights, shared_conf, config),
             )
         )
         return (
@@ -388,12 +460,18 @@ def build_object_detectors(
             conf=vehicle_config.conf,
             device=device,
             half=config.model.half,
+            predictor=_shared(
+                registry, vehicle_config.model_weights, vehicle_config.conf, config
+            ),
         ),
         YoloObjectDetector(
             weights=unattended_config.model_weights,
             conf=unattended_config.conf,
             device=device,
             half=config.model.half,
+            predictor=_shared(
+                registry, unattended_config.model_weights, unattended_config.conf, config
+            ),
         ),
     )
 
@@ -494,6 +572,9 @@ class Pipeline:
         | None = None,
         event_writer: EventWriterProtocol | None = None,
         pipeline_run_id: str | None = None,
+        load_governor: LoadGovernor | None = None,
+        sheddable: frozenset[EventType] = frozenset(),
+        slowdown_factor: int = 4,
     ) -> None:
         self._video_source = video_source
         self._tracker = tracker
@@ -521,6 +602,8 @@ class Pipeline:
         self._last_inference_ms: float | None = None
         self._last_frame_latency_ms: float | None = None
         self._stop_requested = threading.Event()
+        self._load_governor = load_governor
+        self._last_progress_monotonic = time.monotonic()
 
         producers = [TrackCandidateProducer(detector) for detector in self._detectors]
         if self._weapon_detector is not None:
@@ -577,6 +660,13 @@ class Pipeline:
                     smoke_fire_interval_s,
                 )
             )
+        if load_governor is not None:
+            producers = [
+                SheddableProducer(producer, load_governor, slowdown_factor)
+                if is_sheddable(producer.name, sheddable)
+                else producer
+                for producer in producers
+            ]
         self._candidate_orchestrator = CandidateOrchestrator(producers)
 
         self._first_frame_timestamp: float | None = None
@@ -599,6 +689,23 @@ class Pipeline:
     def frames_processed(self) -> int:
         return self._frames_processed
 
+    @property
+    def camera_id(self) -> str:
+        return self._camera_id
+
+    @property
+    def last_progress_monotonic(self) -> float:
+        """Son islenen karenin (veya run baslangicinin) monotonik zamani; bekci kullanir."""
+        return self._last_progress_monotonic
+
+    @property
+    def load_shedding_active(self) -> bool:
+        return self._load_governor is not None and self._load_governor.shedding
+
+    @property
+    def producer_names(self) -> tuple[str, ...]:
+        return self._candidate_orchestrator.producer_names
+
     @classmethod
     def from_config(
         cls,
@@ -609,20 +716,29 @@ class Pipeline:
         frame_observer: Callable[[Frame, list[PersonObservation], list[Event]], None]
         | None = None,
         config_watcher: OverridesWatcher | None = None,
+        registry: ModelRegistry | None = None,
+        realtime: bool = True,
     ) -> Pipeline:
-        vehicle_objects, unattended_objects = build_object_detectors(config, source.id)
-        repository = Repository(create_session_factory(db_path))
+        """`registry` verilirse modeller onunla paylasilir (coklu kamera);
+        verilmezse bu pipeline'a ozel, toplamasiz bir registry kurulur."""
+        registry = registry or ModelRegistry(max_batch=1)
+        vehicle_objects, unattended_objects = build_object_detectors(
+            config, source.id, registry
+        )
+        repository = Repository(create_session_factory(config.storage.db_url or db_path))
         pipeline_run_id = uuid4().hex
         provenance = build_event_provenance(config, source.id, pipeline_run_id)
         alert_manager = build_alert_manager(config)
         restore_alert_state(alert_manager, repository, source.id, config, now=time.time())
         return cls(
-            video_source=VideoSource(source.uri, max_fps=source.max_fps),
+            video_source=VideoSource(source.uri, max_fps=source.max_fps, realtime=realtime),
             tracker=PoseTracker(
-                weights=config.model.pose_weights,
-                conf=config.model.conf,
-                device=config.model.device,
-            half=config.model.half,
+                predictor=registry.get(
+                    config.model.pose_weights,
+                    conf=config.model.conf,
+                    device=config.model.device,
+                    half=config.model.half,
+                ),
             ),
             track_buffer=TrackBuffer(
                 window_seconds=_track_buffer_window_seconds(config),
@@ -636,12 +752,12 @@ class Pipeline:
             repository=repository,
             camera_id=source.id,
             snapshot_dir=Path(snapshot_dir),
-            weapon_detector=build_weapon_detector(config, source.id),
+            weapon_detector=build_weapon_detector(config, source.id, registry),
             vehicle_detector=build_vehicle_detector(config, source.id, vehicle_objects),
             unattended_detector=build_unattended_detector(
                 config, source.id, unattended_objects
             ),
-            smoke_fire_detector=build_smoke_fire_detector(config),
+            smoke_fire_detector=build_smoke_fire_detector(config, registry),
             weapon_interval_s=config.detectors.weapon.interval_s,
             vehicle_interval_s=config.detectors.vehicle.interval_s,
             unattended_interval_s=config.detectors.unattended.interval_s,
@@ -657,10 +773,14 @@ class Pipeline:
                 provenance=provenance,
             ),
             pipeline_run_id=pipeline_run_id,
+            load_governor=build_load_governor(config, source, realtime),
+            sheddable=frozenset(config.load_shedding.sheddable),
+            slowdown_factor=config.load_shedding.slowdown_factor,
         )
 
     def run(self, max_frames: int | None = None) -> list[Event]:
         self._video_source.start()
+        self._last_progress_monotonic = time.monotonic()
         all_new_events: list[Event] = []
         processed = 0
         try:
@@ -712,7 +832,9 @@ class Pipeline:
         self._last_frame_timestamp = frame.timestamp
         self._frames_processed += 1
 
-        inference_started = time.monotonic()
+        # Sureler perf_counter ile olculur (Windows'ta monotonic ~15 ms cozunurluklu).
+        inference_started = time.perf_counter()
+        self._last_progress_monotonic = time.monotonic()
         observations = self._tracker.track(frame.image, frame.timestamp, frame.index)
         self._track_buffer.update(observations, now=frame.timestamp)
 
@@ -726,7 +848,7 @@ class Pipeline:
                 frame_index=frame.index,
             )
         )
-        self._last_inference_ms = (time.monotonic() - inference_started) * 1000.0
+        self._last_inference_ms = (time.perf_counter() - inference_started) * 1000.0
 
         new_events = self._alert_manager.process(candidates, now=frame.timestamp)
         for event in new_events:
@@ -758,8 +880,24 @@ class Pipeline:
         # kopyalayarak isaretler, ham frame.image degismez -- CLAUDE.md Bolum 3).
         if self._frame_observer is not None:
             self._frame_observer(frame, observations, new_events)
+        finished = time.monotonic()
         if frame.captured_monotonic is not None:
-            self._last_frame_latency_ms = (time.monotonic() - frame.captured_monotonic) * 1000.0
+            self._last_frame_latency_ms = (finished - frame.captured_monotonic) * 1000.0
+        if self._load_governor is not None and self._load_governor.observe(
+            (time.perf_counter() - inference_started) * 1000.0, frame.timestamp
+        ):
+            if self._load_governor.shedding:
+                logger.warning(
+                    "Kamera %s asiri yukte (isleme %.0f ms, oran %.2f): seyreklestirilebilir "
+                    "moduller yavaslatildi; hayati moduller her karede calisiyor",
+                    self._camera_id,
+                    self._load_governor.processing_ms or 0.0,
+                    self._load_governor.load_ratio or 0.0,
+                )
+            else:
+                logger.info("Kamera %s yuku normale dondu; tum moduller her karede",
+                            self._camera_id)
+        self._last_progress_monotonic = finished
         self._report_runtime_if_due(frame.timestamp)
         return new_events
 
@@ -794,6 +932,12 @@ class Pipeline:
                 event_queue_depth=int(getattr(self._event_writer, "pending", 0)),
                 event_write_failures=int(getattr(self._event_writer, "failures", 0)),
                 last_frame_latency_ms=self._last_frame_latency_ms,
+                load_shedding_active=self.load_shedding_active,
+                processing_ms=(
+                    self._load_governor.processing_ms
+                    if self._load_governor is not None
+                    else self._last_inference_ms
+                ),
                 updated_at=time.time(),
             )
         )

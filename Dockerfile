@@ -16,7 +16,7 @@ COPY scripts ./scripts
 COPY dashboard ./dashboard
 COPY configs ./configs
 
-RUN pip install --no-cache-dir -e ".[full]"
+RUN pip install --no-cache-dir -e ".[full,postgres]"
 
 # Model agirligi, konteyner disindan (host) hacim olarak baglanabilir;
 # yoksa Ultralytics ilk calistirmada otomatik indirir (internet gerektirir).

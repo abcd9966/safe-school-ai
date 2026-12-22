@@ -14,6 +14,7 @@ class UserOut(BaseModel):
 
     username: str
     role: str
+    api_key_rotated_at: float | None = None
 
 
 class UserCreate(BaseModel):
@@ -24,6 +25,14 @@ class UserCreate(BaseModel):
 class UserCreatedOut(UserOut):
     # Anahtar yalnizca bu yanitta bir kez gosterilir; DB'de yalnizca hash'i durur.
     api_key: str
+
+
+class ApiKeyRotatedOut(BaseModel):
+    """Yeni anahtar yalnizca bu yanitta bir kez gosterilir; eskisi aninda gecersizdir."""
+
+    username: str
+    api_key: str
+    rotated_at: float
 
 
 class HealthOut(BaseModel):
@@ -65,6 +74,9 @@ class RuntimeStatusOut(BaseModel):
     event_queue_depth: int
     event_write_failures: int = 0
     last_frame_latency_ms: float | None = None
+    # Yuk politikasi: True iken seyreklestirilebilir moduller yavaslatilmis durumda.
+    load_shedding_active: bool = False
+    processing_ms: float | None = None
     updated_at: float
     # updated_at, storage.runtime_stale_after_s'den eskiyse True.
     stale: bool = False

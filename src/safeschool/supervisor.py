@@ -10,12 +10,16 @@ kameranin cokmesi digerlerini etkilemez: denetleyici hatayi kaydeder,
   denetleyici yalnizca beklenmedik istisnalarda devreye girer.
 - Pipeline kurulumu (model yukleme) kilitle siralanir: ayni anda birden fazla
   thread'in Ultralytics agirligi yuklemesi/indirmesi yarisa yol acabilir.
+- Bekci (watchdog): calisan bir kamera `stale_after_s` boyunca hic kare
+  islemezse (takilmis RTSP, donmus surucu) pipeline durdurulur ve hata gibi
+  ele alinip yeniden kurulur.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -29,6 +33,8 @@ _BUILD_LOCK = threading.Lock()
 
 
 class PipelineLike(Protocol):
+    """`last_progress_monotonic` (istege bagli) varsa bekci onu izler."""
+
     def run(self, max_frames: int | None = None) -> list[Event]: ...
 
     def stop(self) -> None: ...
@@ -53,6 +59,7 @@ class WorkerStatus:
     restarts: int
     last_error: str | None
     events_created: int
+    stale_restarts: int = 0
 
 
 class CameraWorker:
@@ -75,6 +82,8 @@ class CameraWorker:
         self._state = WorkerState.PENDING
         self._restarts = 0
         self._last_error: str | None = None
+        self._stale_restarts = 0
+        self._stale_detected = False
         self._events: list[Event] = []
         self._thread = threading.Thread(
             target=self._run, name=f"camera-{camera_id}", daemon=True
@@ -93,7 +102,33 @@ class CameraWorker:
                 restarts=self._restarts,
                 last_error=self._last_error,
                 events_created=len(self._events),
+                stale_restarts=self._stale_restarts,
             )
+
+    def check_stale(self, now_monotonic: float, stale_after_s: float) -> bool:
+        """Calisan pipeline `stale_after_s` boyunca ilerlemediyse durdurur.
+
+        Durdurulan pipeline'in `run()`'i donunce worker bunu hata sayip yeniden
+        kurar. Pipeline ilerleme bilgisi vermiyorsa bekci devre disidir."""
+        with self._lock:
+            pipeline = self._pipeline
+            if (
+                pipeline is None
+                or self._state is not WorkerState.RUNNING
+                or self._stale_detected
+            ):
+                return False
+            last = getattr(pipeline, "last_progress_monotonic", None)
+            if last is None or now_monotonic - float(last) < stale_after_s:
+                return False
+            self._stale_detected = True
+            idle_s = now_monotonic - float(last)
+        logger.warning(
+            "Kamera %s %.0f sn'dir kare islemiyor; pipeline yeniden kurulacak",
+            self.camera_id, idle_s,
+        )
+        pipeline.stop()
+        return True
 
     def start(self) -> None:
         self._thread.start()
@@ -129,6 +164,12 @@ class CameraWorker:
                 with self._lock:
                     self._events.extend(events)
                     self._pipeline = None
+                    stale = self._stale_detected
+                    self._stale_detected = False
+                if stale and not self._stop_event.is_set():
+                    with self._lock:
+                        self._stale_restarts += 1
+                    raise TimeoutError("kare akisi durdu (bekci)")
                 if not self._stop_event.is_set():
                     logger.info("Kamera %s kaynagi sona erdi", self.camera_id)
                     self._set_state(WorkerState.FINISHED)
@@ -164,6 +205,8 @@ class MultiCameraSupervisor:
         factories: Mapping[str, PipelineFactory],
         restart_delays_s: Sequence[float],
         max_restarts: int | None = None,
+        stale_after_s: float | None = None,
+        watchdog_interval_s: float = 2.0,
     ) -> None:
         if not factories:
             raise ValueError("En az bir kamera gerekir")
@@ -171,6 +214,10 @@ class MultiCameraSupervisor:
             CameraWorker(camera_id, factory, restart_delays_s, max_restarts)
             for camera_id, factory in factories.items()
         ]
+        self._stale_after_s = stale_after_s
+        self._watchdog_interval_s = watchdog_interval_s
+        self._watchdog_stop = threading.Event()
+        self._watchdog: threading.Thread | None = None
 
     @property
     def camera_ids(self) -> tuple[str, ...]:
@@ -179,10 +226,33 @@ class MultiCameraSupervisor:
     def start(self) -> None:
         for worker in self._workers:
             worker.start()
+        if self._stale_after_s is not None:
+            self._watchdog = threading.Thread(
+                target=self._watch, name="camera-watchdog", daemon=True
+            )
+            self._watchdog.start()
 
     def stop(self) -> None:
+        self._watchdog_stop.set()
         for worker in self._workers:
             worker.stop()
+
+    def check_stale(self, now_monotonic: float | None = None) -> list[str]:
+        """Bayat kameralari durdurur; yeniden kurulacak kamera kimliklerini dondurur."""
+        if self._stale_after_s is None:
+            return []
+        now = time.monotonic() if now_monotonic is None else now_monotonic
+        return [
+            worker.camera_id
+            for worker in self._workers
+            if worker.check_stale(now, self._stale_after_s)
+        ]
+
+    def _watch(self) -> None:
+        while not self._watchdog_stop.wait(self._watchdog_interval_s):
+            if not any(worker.is_alive() for worker in self._workers):
+                return
+            self.check_stale()
 
     def join(self, timeout: float | None = None) -> bool:
         """Tum kameralar bitene kadar bekler; `timeout` dolarsa False doner."""

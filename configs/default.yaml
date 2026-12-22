@@ -43,10 +43,13 @@ detectors:
     immobile_max_displacement: 0.15
   fight:
     # Gevsetilmis kural (aday uretici) + iskelet dogrulayicisi (karar).
-    # Esikler RWF-2000 TRAIN takip sonuclarinda secildi (olcut: yanlis alarm
-    # <= %15 iken en yuksek yakalama); RWF val'de bir kez olculdu:
-    # R %72.0 / P %83.2 / yanlis alarm %14.5 (video duzeyi, tam sistem yolu).
-    # Eski degerler (0.8 / 2.5 / 1.5) gercek videoda %1 yakaliyordu.
+    # Kural esikleri RWF-2000 TRAIN takip sonuclarinda secildi. Dogrulayici v2
+    # (2026-12-22, scripts/train_fight_verifier_candidates.py) kuralin GERCEK aday
+    # pencerelerinde egitildi; esik 5 katli video duzeyi capraz dogrulamada katlar
+    # disi tam sistem sonucuyla secildi (olcut onceden sabit: yanlis alarm <= %15
+    # iken en yuksek yakalama -> 0.96). RWF val'de bir kez olculdu:
+    # R %71.0 / P %87.7 / yanlis alarm %10.0 (onceki v1@0.85: R %72.0 / P %83.2 /
+    # yanlis alarm %14.5). Eski kural degerleri (0.8 / 2.5 / 1.5) %1 yakaliyordu.
     mode: rule
     proximity: 1.5
     wrist_speed: 0.5
@@ -56,8 +59,8 @@ detectors:
     direction_cos_threshold: 0.3
     overlap_iou_threshold: 0.1
     # Agirlik dosyasi git'e girmez; yoksa sistem uyari verip yalnizca kuralla calisir.
-    verifier_weights: runs/fight_pose/best.pt
-    verifier_threshold: 0.85
+    verifier_weights: runs/fight_pose_v2/best.pt
+    verifier_threshold: 0.96
     # Alternatif: takipten bagimsiz iskelet hacmi modeli (mode: volume).
     # RWF val: esik 0.89'da R %59.0 / P %83.7 / yanlis alarm %11.5.
     volume_weights: null
@@ -174,9 +177,50 @@ storage:
   runtime_stale_after_s: 20.0
   # Canli uyarilar (WebSocket) olay outbox'unu bu aralikla okur.
   outbox_poll_interval_s: 0.5
+  # null = --db ile verilen SQLite dosyasi. PostgreSQL icin
+  # "postgresql+psycopg://kullanici:parola@host:5432/safeschool" (bkz.
+  # docker-compose.postgres.yml). Sema Alembic ile surumludur:
+  # `python scripts/db_migrate.py upgrade` (API/pipeline acilista da uygular).
+  db_url: null
 
 supervisor:
   # --all-sources: her kamera kendi thread'inde calisir; coken kamera bu
   # araliklarla (sn) yeniden kurulur, digerleri etkilenmez.
   restart_delays_s: [1.0, 5.0, 15.0, 60.0]
   max_restarts: null
+  # Bekci: kare akisi bu sureden uzun durursa (kaynak donmasi, kilitlenme)
+  # kamera yeniden kurulur. null = kapali.
+  stale_frame_after_s: 30.0
+  watchdog_interval_s: 2.0
+
+inference:
+  # --all-sources: kameralar ayni model orneklerini paylasir; poz ve COCO
+  # modelleri kameralar arasi toplu (batch) cikarim yapar. "auto" = kamera
+  # sayisi (en fazla 8); 1 = toplu cikarim kapali. Takip (ByteTrack) kamera
+  # basina ayridir, ID'ler kameralar arasinda karismaz.
+  max_batch: auto
+  # Bir toplu cikarim icin diger kameralari bekleme suresi (ms).
+  max_wait_ms: 5.0
+
+load_shedding:
+  # Yuk altinda oncelik politikasi (kullanici karari 2026-12-22): kare isleme
+  # suresi kare butcesini (1000 / max_fps ms) asarsa yalnizca asagidaki
+  # moduller slowdown_factor karede bir calisir. FALL, IMMOBILE, FIGHT,
+  # WEAPON ve SMOKE_FIRE her karede calisir; bu listeye eklenemez (dogrulanir).
+  enabled: true
+  sheddable: [VEHICLE, UNATTENDED, CROWD]
+  slowdown_factor: 4
+  # Yuk orani (isleme / butce) enter_ratio'yu enter_after_s boyunca asarsa
+  # seyreltme baslar; exit_ratio altinda exit_after_s kalirsa biter.
+  enter_ratio: 1.0
+  exit_ratio: 0.7
+  enter_after_s: 3.0
+  exit_after_s: 10.0
+
+api:
+  # Istemci basina (API anahtari, yoksa IP) dakikalik istek siniri + ani
+  # artis payi; asilinca 429 + Retry-After. /health ve /health/ready muaf.
+  rate_limit_per_minute: 240
+  rate_limit_burst: 40
+  # /metrics (Prometheus) icin API anahtari istenir (X-API-Key veya Bearer).
+  metrics_require_auth: true

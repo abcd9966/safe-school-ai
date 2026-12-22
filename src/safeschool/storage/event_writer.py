@@ -48,9 +48,14 @@ def snapshot_filename(event: Event) -> str:
     return f"{event.camera_id}_{event.event_type.value}_{event.id}_{uuid.uuid4().hex[:12]}.jpg"
 
 
-def save_snapshot(snapshot_dir: Path, image: np.ndarray, event: Event) -> str:
+def save_snapshot(snapshot_dir: Path, image: np.ndarray, event: Event) -> str | None:
+    """Snapshot'i kaydeder; yazilamazsa None doner (olay kaydi yine de yazilir:
+    olay meta verisi goruntuden onemlidir, eksik goruntu panoda gorunur)."""
     path = snapshot_dir / snapshot_filename(event)
-    cv2.imwrite(str(path), image)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(path), image):
+        logger.error("Snapshot yazilamadi: %s (olay #%s)", path, event.id)
+        return None
     return str(path)
 
 

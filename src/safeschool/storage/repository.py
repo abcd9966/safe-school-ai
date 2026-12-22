@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from sqlalchemy import or_, text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from safeschool.alerts.models import Event, EventStatus
@@ -58,6 +58,16 @@ class RuntimeStatus:
     updated_at: float
     event_write_failures: int = 0
     last_frame_latency_ms: float | None = None
+    load_shedding_active: bool = False
+    processing_ms: float | None = None
+
+
+@dataclass(frozen=True)
+class EventCount:
+    camera_id: str
+    event_type: str
+    status: str
+    count: int
 
 
 class Repository:
@@ -342,6 +352,8 @@ class Repository:
             record.event_queue_depth = status.event_queue_depth
             record.event_write_failures = status.event_write_failures
             record.last_frame_latency_ms = status.last_frame_latency_ms
+            record.load_shedding_active = status.load_shedding_active
+            record.processing_ms = status.processing_ms
             record.updated_at = status.updated_at
             session.commit()
 
@@ -364,9 +376,44 @@ class Repository:
                     updated_at=record.updated_at,
                     event_write_failures=record.event_write_failures,
                     last_frame_latency_ms=record.last_frame_latency_ms,
+                    load_shedding_active=bool(record.load_shedding_active),
+                    processing_ms=record.processing_ms,
                 )
                 for record in records
             ]
+
+    def count_events(self) -> list[EventCount]:
+        """Kamera / tur / durum kirilimli olay sayilari (/metrics icin)."""
+        with self._session_factory() as session:
+            rows = (
+                session.query(
+                    EventRecord.camera_id,
+                    EventRecord.event_type,
+                    EventRecord.status,
+                    func.count(EventRecord.id),
+                )
+                .group_by(EventRecord.camera_id, EventRecord.event_type, EventRecord.status)
+                .all()
+            )
+            return [EventCount(camera, etype, status, int(n)) for camera, etype, status, n in rows]
+
+    def delivery_latencies(self, since: float, limit: int = 1000) -> list[float]:
+        """Olayin pipeline'da olusmasindan panoya (WebSocket) ulasmasina kadar
+        gecen sureler (sn), `since` sonrasi iletilen yeni olay mesajlari icin."""
+        with self._session_factory() as session:
+            rows = (
+                session.query(OutboxRecord.published_at, EventRecord.created_at)
+                .join(EventRecord, EventRecord.id == OutboxRecord.event_id)
+                .filter(
+                    OutboxRecord.message_type == MSG_EVENT_CREATED,
+                    OutboxRecord.published_at.is_not(None),
+                    OutboxRecord.published_at >= since,
+                )
+                .order_by(OutboxRecord.id.desc())
+                .limit(limit)
+                .all()
+            )
+            return [max(0.0, float(published) - float(created)) for published, created in rows]
 
     def log_audit(
         self,
@@ -400,6 +447,17 @@ class Repository:
     def get_user_by_username(self, username: str) -> UserRecord | None:
         with self._session_factory() as session:
             return session.query(UserRecord).filter(UserRecord.username == username).first()
+
+    def rotate_user_api_key(self, username: str, api_key_hash: str, rotated_at: float) -> bool:
+        """Kullanicinin anahtarini degistirir; eski anahtar aninda gecersizlesir."""
+        with self._session_factory() as session:
+            record = session.query(UserRecord).filter(UserRecord.username == username).first()
+            if record is None:
+                return False
+            record.api_key_hash = api_key_hash
+            record.api_key_rotated_at = rotated_at
+            session.commit()
+            return True
 
     def get_user_by_api_key_hash(self, api_key_hash: str) -> UserRecord | None:
         with self._session_factory() as session:

@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
-from ultralytics import YOLO
+
+from safeschool.vision.inference import YoloPredictor
 
 COCO_KEYPOINT_NAMES: tuple[str, ...] = (
     "nose",
@@ -163,16 +164,11 @@ class PoseDetector:
         device: Literal["auto", "cpu", "cuda"] = "auto",
         half: bool = False,
     ) -> None:
-        self._model = YOLO(weights)
-        self._conf = conf
-        self._device = None if device == "auto" else device
-        self._half = half  # FP16 yalnizca CUDA'da etkilidir
+        self._predictor = YoloPredictor(weights, conf=conf, device=device, half=half)
 
     def detect(
         self, image: np.ndarray, timestamp: float, frame_index: int
     ) -> list[PersonObservation]:
-        results = self._model.predict(
-            image, conf=self._conf, device=self._device, half=self._half, verbose=False
-        )
+        result = self._predictor.predict_one(image)
         height, width = image.shape[:2]
-        return observations_from_result(results[0], timestamp, frame_index, width, height)
+        return observations_from_result(result, timestamp, frame_index, width, height)

@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 import numpy as np
-from ultralytics import YOLO
+
+from safeschool.vision.inference import Predictor, YoloPredictor
 
 WeaponLabel = Literal["handgun", "long_gun", "knife"]
 
@@ -41,20 +42,17 @@ class YoloWeaponDetector:
         conf: float,
         device: Literal["auto", "cpu", "cuda"] = "auto",
         half: bool = False,
+        *,
+        predictor: Predictor | None = None,
     ) -> None:
-        self._model = YOLO(weights)
-        self._conf = conf
-        self._device = None if device == "auto" else device
-        self._half = half  # FP16 yalnizca CUDA'da etkilidir
+        # Paylasilan (coklu kamera) model verilmezse kendi modelini yukler.
+        self._predictor = predictor or YoloPredictor(weights, conf=conf, device=device, half=half)
 
     def detect(self, crop_image: np.ndarray) -> list[WeaponDetection]:
         if crop_image.size == 0:
             return []
 
-        results = self._model.predict(
-            crop_image, conf=self._conf, device=self._device, half=self._half, verbose=False
-        )
-        result = results[0]
+        result = self._predictor.predict_one(crop_image)
         if result.boxes is None or len(result.boxes) == 0:
             return []
 

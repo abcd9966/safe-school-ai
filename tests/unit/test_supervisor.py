@@ -187,3 +187,57 @@ def test_real_pipelines_run_in_parallel_and_stop_cleanly(tmp_path: Path) -> None
     assert set(statuses) == {"bahce_1", "giris"}
     assert all(s.frames_processed > 0 for s in statuses.values())
     assert all(s.state is WorkerState.STOPPED for s in supervisor.statuses())
+
+
+class _FrozenPipeline:
+    """Kare islemeyi birakan canli kamera: ilerleme zamani hic guncellenmez."""
+
+    instances: list[_FrozenPipeline] = []
+
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self.last_progress_monotonic = time.monotonic() - 1000.0
+        _FrozenPipeline.instances.append(self)
+
+    def run(self, max_frames: int | None = None) -> list:
+        self._stop.wait(5.0)
+        return []
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+def test_watchdog_restarts_camera_that_stopped_processing_frames() -> None:
+    _FrozenPipeline.instances = []
+    healthy = _BlockingPipeline()
+    supervisor = MultiCameraSupervisor(
+        {"donmus": _FrozenPipeline, "saglam": lambda: healthy},
+        restart_delays_s=FAST_DELAYS,
+        stale_after_s=5.0,
+        watchdog_interval_s=0.05,
+    )
+    supervisor.start()
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        status = {s.camera_id: s for s in supervisor.statuses()}["donmus"]
+        if status.stale_restarts >= 1 and len(_FrozenPipeline.instances) >= 2:
+            break
+        time.sleep(0.02)
+    supervisor.stop()
+    assert supervisor.join(timeout=5.0)
+    statuses = {s.camera_id: s for s in supervisor.statuses()}
+    assert statuses["donmus"].stale_restarts >= 1
+    assert "bekci" in (statuses["donmus"].last_error or "")
+    assert len(_FrozenPipeline.instances) >= 2  # yeniden kuruldu
+    assert statuses["saglam"].restarts == 0  # saglam kamera etkilenmedi
+
+
+def test_watchdog_ignores_pipelines_without_progress_info() -> None:
+    supervisor = MultiCameraSupervisor(
+        {"kamera": _BlockingPipeline}, restart_delays_s=FAST_DELAYS, stale_after_s=0.01
+    )
+    supervisor.start()
+    time.sleep(0.1)
+    assert supervisor.check_stale(time.monotonic() + 1000.0) == []
+    supervisor.stop()
+    assert supervisor.join(timeout=5.0)

@@ -126,16 +126,63 @@ repo = Repository(create_session_factory("data/db/events.db"))
 repo.create_user("operator1", role="operator", api_key_hash=hash_api_key("gizli-anahtar"))
 ```
 
+### Çoklu kamera, işletim ve izleme
+
+```bash
+# Config'teki tüm kameralar tek süreçte; ortak model + toplu çıkarım; panel için
+# kamera başına MJPEG: http://localhost:8090/stream/<kamera_id>
+python scripts/run_pipeline.py --all-sources --db data/db/events.db --stream-port 8090
+```
+
+- **Panel:** Canlı sayfası `/runtime`'daki her kamera için bir karo (durum, gecikme,
+  canlı görüntü) ve outbox WebSocket'inden anlık uyarılar gösterir; bağlantı koparsa
+  kaldığı `outbox_id`'den devam eder. Sistem sayfası `/health/ready`, kamera
+  metrikleri, yük politikası ve olay → panel iletim gecikmesini (p50/p95) gösterir.
+- **Yük politikası:** kare işleme süresi bütçeyi aşarsa yalnızca VEHICLE, UNATTENDED,
+  CROWD seyrekleşir (`load_shedding`); düşme, hareketsizlik, kavga, silah, duman/alev
+  her karede çalışır.
+- **Bekçi:** kare akışı `supervisor.stale_frame_after_s` boyunca durursa kamera
+  yeniden kurulur.
+- **`/metrics`:** Prometheus metin formatı; `X-API-Key` veya `Authorization: Bearer`.
+- **API anahtarı döndürme:** `POST /users/me/rotate-key` (kendi anahtarı) veya
+  `POST /users/<ad>/rotate-key` (admin). Yeni anahtar yanıtta bir kez gösterilir,
+  eskisi hemen geçersiz olur.
+- **İstek sınırı:** istemci başına `api.rate_limit_per_minute` (+ `rate_limit_burst`),
+  aşımda 429.
+- **Veritabanı:** şema Alembic ile sürümlüdür ve açılışta otomatik yükseltilir.
+  Elle: `python scripts/db_migrate.py --db data/db/events.db upgrade|current|history`.
+  PostgreSQL için `storage.db_url` veya `SAFESCHOOL_DB=postgresql+psycopg://...`
+  (`pip install -e .[postgres]`).
+
+### Replay regresyon testleri
+
+Bir videonun poz/takip çıktısı bir kez anonim iskelet akışı olarak kaydedilir
+(yalnızca bbox + keypoint; görüntü yok, `data/replay/`, git'e girmez). Test bu
+kaydı gerçek analiz yolundan geçirip kayıttaki olay listesiyle karşılaştırır:
+
+```bash
+python scripts/record_replay.py --video data/samples/fall.mp4 --name fall_demo \
+    --config configs/demo.yaml --camera bahce_1
+pytest tests/unit/test_replay_regression.py
+python scripts/record_replay.py --regolden   # bilinçli dedektör/config değişikliğinden sonra
+```
+
 ### Docker ile
 
 ```bash
-docker compose up api dashboard              # API (8000) + panel (8501)
+docker compose up -d api dashboard proxy       # https://localhost (Caddy, yerel CA)
 docker compose --profile pipeline up pipeline  # + kamera/video pipeline'ı
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d   # PostgreSQL ile
+bash scripts/e2e_docker.sh                     # uçtan uca duman testi
 ```
 
-> Not: Bu Dockerfile/docker-compose.yml yazıldı ve YAML olarak doğrulandı, ancak
-> geliştirme ortamında Docker kurulu olmadığından gerçek bir `docker build`/`up` ile
-> denenmedi. Çalıştırmadan önce kendi ortamınızda bir deneme yapın.
+Caddy `tls internal` ile internetsiz çalışır; API ve panel yalnızca 127.0.0.1'e
+açılır, dışarıya yalnızca 443 açıktır (`/api/*` → API, gerisi → panel).
+
+> Not: Docker dosyaları ve `scripts/e2e_docker.sh` geliştirme makinesinde Docker
+> olmadığı için çalıştırılmadı. Aynı akış Docker'sız olarak
+> `tests/integration/test_end_to_end.py` ile (gerçek uvicorn süreci + WebSocket + panel)
+> test edilir.
 
 ### Değerlendirme
 
@@ -662,7 +709,8 @@ python scripts/export_onnx.py --weights yolo11n-pose.pt
 
 Profil çıktısı `outputs/profile_report.md` (özet) ve `outputs/profile_report.txt`
 (ham `cProfile` dökümü) olarak yazılır. ONNX dışa aktarma Edge AI hazırlığıdır;
-TensorRT dönüşümü bu fazda yapılmaz (`CLAUDE.md` Bölüm 12.3).
+`.onnx`/`.engine` ağırlıkları doğrudan `model.pose_weights` olarak verilebilir; Jetson
+Orin Nano TensorRT profili `CLAUDE.md` Bölüm 12'de açık iş olarak duruyor.
 
 ## Test ve lint
 
@@ -748,5 +796,5 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
   (poz + silah + araç + duman/alev, 1 kişi) RTX 3050'de **12,5 FPS**.
   `profile_pipeline.py`'nin verdiği ~9,5 FPS cProfile ek yükü ve ilk karedeki
   model ısınmasını da içerdiği için gerçek hızı yansıtmaz.
-- Dockerfile/docker-compose.yml yazıldı ve YAML olarak doğrulandı ama gerçek bir
+- Dockerfile/docker-compose.yml ve `scripts/e2e_docker.sh` yazıldı ama gerçek bir
   `docker build` ile denenmedi (geliştirme ortamında Docker yok).

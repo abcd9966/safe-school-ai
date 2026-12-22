@@ -1,46 +1,74 @@
-"""Ultralytics'in yerlesik ByteTrack'i ile kisilere track ID atar.
+"""Kisilere kamera basina ByteTrack ile track ID atar.
 
-Track ID'ler yalnizca bu nesnenin yasam suresi boyunca bellekte tutulur
-(`persist=True`); diske yazilmaz ve hicbir kimlikle eslesmez
-(CLAUDE.md Bolum 3).
+Poz modeli (`vision.inference`) kameralar arasinda paylasilabilir; takip
+durumu ise her `PoseTracker` orneginde, yani kamera basina ayridir. Bu,
+Ultralytics'in `model.track(persist=True)` yolunun yaptigini acikca yapar:
+tespitler ByteTrack'e verilir, eslesen tespitler track ID ile dondurulur.
+
+Track ID'ler yalnizca bu nesnenin yasam suresi boyunca bellekte tutulur;
+diske yazilmaz ve hicbir kimlikle eslesmez (CLAUDE.md Bolum 3).
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any
 
 import numpy as np
-from ultralytics import YOLO
+import torch
+from ultralytics.trackers.byte_tracker import BYTETracker
+from ultralytics.utils import YAML, IterableSimpleNamespace
+from ultralytics.utils.checks import check_yaml
 
+from safeschool.vision.inference import Device, Predictor, YoloPredictor
 from safeschool.vision.pose_detector import PersonObservation, observations_from_result
 
 
+def load_tracker_config(name: str = "bytetrack.yaml") -> IterableSimpleNamespace:
+    return IterableSimpleNamespace(**YAML.load(check_yaml(name)))
+
+
 class PoseTracker:
-    """YOLO-Pose + ByteTrack ile kareler arasinda tutarli track ID uretir."""
+    """Poz tahmini + kamera basina ByteTrack."""
 
     def __init__(
         self,
-        weights: str,
-        conf: float,
-        device: Literal["auto", "cpu", "cuda"] = "auto",
+        weights: str | None = None,
+        conf: float = 0.5,
+        device: Device = "auto",
         half: bool = False,
+        *,
+        predictor: Predictor | None = None,
+        tracker_config: str = "bytetrack.yaml",
     ) -> None:
-        self._model = YOLO(weights)
-        self._conf = conf
-        self._device = None if device == "auto" else device
-        self._half = half  # FP16 yalnizca CUDA'da etkilidir
+        if predictor is None:
+            if weights is None:
+                raise ValueError("weights veya predictor verilmelidir")
+            predictor = YoloPredictor(weights, conf=conf, device=device, half=half)
+        self._predictor = predictor
+        self._tracker = BYTETracker(args=load_tracker_config(tracker_config))
+
+    def reset(self) -> None:
+        """Takip durumunu sifirlar (yeni video/kaynak)."""
+        self._tracker.reset()
 
     def track(
         self, image: np.ndarray, timestamp: float, frame_index: int
     ) -> list[PersonObservation]:
-        results = self._model.track(
-            image,
-            conf=self._conf,
-            device=self._device,
-            half=self._half,
-            persist=True,
-            tracker="bytetrack.yaml",
-            verbose=False,
-        )
+        result = self._apply_tracking(self._predictor.predict_one(image))
         height, width = image.shape[:2]
-        return observations_from_result(results[0], timestamp, frame_index, width, height)
+        return observations_from_result(result, timestamp, frame_index, width, height)
+
+    def _apply_tracking(self, result: Any) -> Any:
+        """Ultralytics `on_predict_postprocess_end` ile ayni eslestirme adimi."""
+        boxes = result.boxes
+        det = boxes.cpu().numpy()
+        tracks = self._tracker.update(det, result.orig_img)
+        if len(tracks) == 0:
+            # Henuz dogrulanmamis yeni track'ler gizlenir (Ultralytics davranisi).
+            if any(not t.is_activated for t in self._tracker.tracked_stracks):
+                return result[:0]
+            return result
+        idx = tracks[:, -1].astype(int)
+        tracked = result[idx]
+        tracked.update(boxes=torch.as_tensor(tracks[:, :-1], device=boxes.data.device))
+        return tracked

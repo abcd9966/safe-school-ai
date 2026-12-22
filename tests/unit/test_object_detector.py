@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from safeschool.vision import object_detector as object_detector_module
+from safeschool.vision import inference as inference_module
 from safeschool.vision.object_detector import ObjectDetection, YoloObjectDetector
 
 
@@ -40,15 +40,17 @@ class _FakeYOLO:
         self.next_result = _FakeResult(boxes=None, names={})
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, device, verbose, half=False):  # noqa: ANN001 - test ikizi
+    def predict(self, images, conf, device, verbose, **precision):  # noqa: ANN001 - test ikizi
+        # Ultralytics surumune gore FP16 istegi `quantize=16` veya `half=True` gelir.
+        half = precision.get("quantize") == 16 or bool(precision.get("half"))
         self.predict_calls.append(
-            {"image": image, "conf": conf, "device": device, "verbose": verbose, "half": half}
+            {"image": images[0], "conf": conf, "device": device, "verbose": verbose, "half": half}
         )
         return [self.next_result]
 
 
 def test_detect_forwards_device(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.pt", conf=0.4, device="cuda")
 
     detector.detect(np.zeros((100, 100, 3), dtype=np.uint8))
@@ -58,7 +60,7 @@ def test_detect_forwards_device(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_detect_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.pt", conf=0.4, device="auto")
 
     detector.detect(np.zeros((100, 100, 3), dtype=np.uint8))
@@ -68,7 +70,7 @@ def test_detect_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_detect_returns_detections_with_bbox(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.pt", conf=0.4)
 
     fake = _FakeYOLO.last_instance
@@ -93,7 +95,7 @@ def test_bottom_center_is_midpoint_of_bottom_edge() -> None:
 
 
 def test_detect_returns_empty_when_no_boxes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.pt", conf=0.4)
     assert detector.detect(np.zeros((10, 10, 3), dtype=np.uint8)) == []
 
@@ -101,7 +103,7 @@ def test_detect_returns_empty_when_no_boxes(monkeypatch: pytest.MonkeyPatch) -> 
 def test_detect_returns_empty_for_empty_image_without_calling_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.pt", conf=0.4)
 
     assert detector.detect(np.zeros((0, 0, 3), dtype=np.uint8)) == []
@@ -156,7 +158,9 @@ def test_pipeline_shares_one_yolo_for_vehicle_and_unattended(
     created: list[tuple[str, float]] = []
 
     class _FakeYoloObjectDetector:
-        def __init__(self, weights: str, conf: float, device: str, half: bool = False) -> None:
+        def __init__(
+            self, weights: str, conf: float, device: str, half: bool = False, predictor=None  # noqa: ANN001
+        ) -> None:
             created.append((weights, conf))
 
         def detect(self, frame_image: np.ndarray) -> list[ObjectDetection]:
@@ -182,7 +186,7 @@ def test_pipeline_builds_no_object_model_without_zones() -> None:
 
 
 def test_half_precision_flag_is_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(object_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloObjectDetector(weights="yolo11n.onnx", conf=0.4, device="cuda", half=True)
     detector.detect(np.zeros((4, 4, 3), dtype=np.uint8))
     assert _FakeYOLO.last_instance is not None

@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from safeschool.vision import smoke_fire_detector as smoke_fire_detector_module
+from safeschool.vision import inference as inference_module
 from safeschool.vision.smoke_fire_detector import SmokeFireDetection, YoloSmokeFireDetector
 
 
@@ -40,15 +40,17 @@ class _FakeYOLO:
         self.next_result = _FakeResult(boxes=None, names={})
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, device, verbose, half=False):  # noqa: ANN001 - test ikizi
+    def predict(self, images, conf, device, verbose, **precision):  # noqa: ANN001 - test ikizi
+        # Ultralytics surumune gore FP16 istegi `quantize=16` veya `half=True` gelir.
+        half = precision.get("quantize") == 16 or bool(precision.get("half"))
         self.predict_calls.append(
-            {"image": image, "conf": conf, "device": device, "verbose": verbose, "half": half}
+            {"image": images[0], "conf": conf, "device": device, "verbose": verbose, "half": half}
         )
         return [self.next_result]
 
 
 def test_detect_forwards_device(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5, device="cuda")
 
     detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
@@ -58,7 +60,7 @@ def test_detect_forwards_device(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_detect_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5, device="auto")
 
     detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
@@ -68,7 +70,7 @@ def test_detect_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_detect_returns_detections_from_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5)
 
     fake = _FakeYOLO.last_instance
@@ -88,7 +90,7 @@ def test_detect_returns_detections_from_result(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_detect_returns_empty_when_no_boxes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5)
 
     detections = detector.detect(np.zeros((10, 10, 3), dtype=np.uint8))
@@ -98,7 +100,7 @@ def test_detect_returns_empty_when_no_boxes(monkeypatch: pytest.MonkeyPatch) -> 
 def test_detect_returns_empty_for_empty_frame_without_calling_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5)
 
     detections = detector.detect(np.zeros((0, 0, 3), dtype=np.uint8))
@@ -109,7 +111,7 @@ def test_detect_returns_empty_for_empty_frame_without_calling_model(
 
 
 def test_detect_returns_multiple_detections(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(smoke_fire_detector_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
     detector = YoloSmokeFireDetector(weights="smoke_fire.pt", conf=0.5)
 
     fake = _FakeYOLO.last_instance

@@ -294,6 +294,10 @@ class StorageConfig(BaseModel):
     runtime_stale_after_s: float = Field(default=20.0, gt=0)
     # WebSocket istemcilerinin outbox'u yoklama araligi.
     outbox_poll_interval_s: float = Field(default=0.5, gt=0)
+    # Veritabani adresi (SQLAlchemy URL). None: komut satirindaki --db SQLite
+    # dosyasi kullanilir (varsayilan, internetsiz). PostgreSQL ornegi:
+    # postgresql+psycopg://safeschool:parola@db:5432/safeschool
+    db_url: str | None = None
 
 
 class MaintenanceConfig(BaseModel):
@@ -312,6 +316,11 @@ class SupervisorConfig(BaseModel):
     restart_delays_s: list[float] = Field(default_factory=lambda: [1.0, 5.0, 15.0, 60.0])
     # None: sinirsiz deneme (sahada kamera kendiliginden geri gelebilir).
     max_restarts: int | None = Field(default=None, ge=0)
+    # Bekci: calisan bir kamera bu sure boyunca hic kare islemezse (takilmis
+    # RTSP, donmus surucu) pipeline durdurulup yeniden kurulur. None: kapali.
+    stale_frame_after_s: float | None = Field(default=30.0, gt=0)
+    # Bekcinin kameralari kontrol etme araligi.
+    watchdog_interval_s: float = Field(default=2.0, gt=0)
 
     @field_validator("restart_delays_s")
     @classmethod
@@ -319,6 +328,91 @@ class SupervisorConfig(BaseModel):
         if not delays or any(delay <= 0 for delay in delays):
             raise ValueError("restart_delays_s bos olamaz ve pozitif olmalidir")
         return delays
+
+
+class InferenceConfig(BaseModel):
+    """Ortak cikarim katmani (safeschool.vision.inference)."""
+
+    # Kameralar arasi toplu cikarimda bir ileri geciste en fazla kare sayisi.
+    # "auto": coklu kamera modunda kamera sayisi, tek kamerada 1 (toplama yok).
+    max_batch: int | Literal["auto"] = "auto"
+    # Toplu gecis icin diger kameralarin karesini bekleme suresi (gecikme butcesi).
+    max_wait_ms: float = Field(default=5.0, ge=0)
+
+    @field_validator("max_batch")
+    @classmethod
+    def _batch_positive(cls, value: int | str) -> int | str:
+        if isinstance(value, int) and value < 1:
+            raise ValueError("max_batch en az 1 olmali")
+        return value
+
+    def resolve_max_batch(self, camera_count: int) -> int:
+        if self.max_batch == "auto":
+            return max(1, camera_count)
+        return int(self.max_batch)
+
+
+# Yuk altinda bile her karede calismasi gereken, hayati olay turleri.
+PROTECTED_EVENT_TYPES: frozenset[EventType] = frozenset(
+    {
+        EventType.FALL,
+        EventType.IMMOBILE,
+        EventType.FIGHT,
+        EventType.WEAPON,
+        EventType.SMOKE_FIRE,
+    }
+)
+
+
+class LoadSheddingConfig(BaseModel):
+    """Yuk altinda oncelik politikasi (kullanici karari, 2026-12-22).
+
+    Kare isleme suresi kaynagin kare butcesini (1 / max_fps) asinca
+    `sheddable` turlerin modulleri seyreklesir; korunan turler
+    (PROTECTED_EVENT_TYPES) her karede calismaya devam eder."""
+
+    enabled: bool = True
+    sheddable: list[EventType] = Field(
+        default_factory=lambda: [EventType.VEHICLE, EventType.UNATTENDED, EventType.CROWD]
+    )
+    # Asiri yukte seyreklesen modul her N karede bir calisir.
+    slowdown_factor: int = Field(default=4, ge=2)
+    # Ortalama isleme suresi / kare butcesi bu oranin ustunde `enter_after_s`
+    # boyunca kalirsa seyreklesme baslar; `exit_ratio` altinda `exit_after_s`
+    # kalirsa biter (histerezis: durum hizla gidip gelmez).
+    enter_ratio: float = Field(default=1.0, gt=0)
+    exit_ratio: float = Field(default=0.7, gt=0)
+    enter_after_s: float = Field(default=3.0, ge=0)
+    exit_after_s: float = Field(default=10.0, ge=0)
+
+    @field_validator("sheddable")
+    @classmethod
+    def _protected_types_never_shed(cls, values: list[EventType]) -> list[EventType]:
+        protected = sorted(t.value for t in values if t in PROTECTED_EVENT_TYPES)
+        if protected:
+            raise ValueError(
+                f"Hayati olay turleri seyreklestirilemez: {', '.join(protected)}"
+            )
+        return values
+
+    @model_validator(mode="after")
+    def _hysteresis_order(self) -> LoadSheddingConfig:
+        if self.exit_ratio >= self.enter_ratio:
+            raise ValueError("exit_ratio, enter_ratio'dan kucuk olmali")
+        return self
+
+
+class ApiConfig(BaseModel):
+    """API guvenlik ayarlari."""
+
+    # API anahtari (yoksa istemci IP'si) basina dakikalik istek siniri.
+    # None: sinir yok. Saglik uclari (/health*) sinira dahil degildir.
+    rate_limit_per_minute: int | None = Field(default=240, gt=0)
+    # Kisa sureli patlamalara izin verilen ek istek sayisi.
+    rate_limit_burst: int = Field(default=40, ge=0)
+    # /metrics icin API anahtari istensin mi (Prometheus `authorization`
+    # veya `X-API-Key` basligiyla kazir). Yalnizca toplu sayilar icerir.
+    metrics_require_auth: bool = True
 
 
 class SafeSchoolConfig(BaseModel):
@@ -333,6 +427,9 @@ class SafeSchoolConfig(BaseModel):
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     supervisor: SupervisorConfig = Field(default_factory=SupervisorConfig)
+    inference: InferenceConfig = Field(default_factory=InferenceConfig)
+    load_shedding: LoadSheddingConfig = Field(default_factory=LoadSheddingConfig)
+    api: ApiConfig = Field(default_factory=ApiConfig)
 
     @field_validator("zones")
     @classmethod

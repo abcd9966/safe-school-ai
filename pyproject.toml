@@ -48,6 +48,11 @@ dashboard = [
 ]
 storage = [
     "sqlalchemy>=2.0",
+    "alembic>=1.13",
+]
+# Istege bagli PostgreSQL (storage.db_url: postgresql+psycopg://...).
+postgres = [
+    "psycopg[binary]>=3.1",
 ]
 # scripts/fetch_weapon_datasets.py icin; calisan sistemin bir parcasi degil,
 # tek seferlik veri hazirlama araci.
@@ -63,6 +68,10 @@ safeschool = "safeschool.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# Alembic gecis sablonu (.py olmayan dosya, paketle dagitilmali).
+safeschool = ["storage/migrations/script.py.mako"]
 
 [tool.ruff]
 line-length = 100

@@ -105,3 +105,21 @@ def test_pipeline_restores_open_trackless_events_from_db(tmp_path: Path) -> None
 
     manager = build_alert_manager(config)
     assert restore_alert_state(manager, repository, "bahce_1", config, now=now) == 1
+
+
+def test_snapshot_dir_is_created_and_failed_write_keeps_event(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    """Eksik klasor olusturulur; goruntu yazilamazsa olay yine kaydedilir
+    (snapshot_path bos kalir, var olmayan dosyaya isaret etmez)."""
+    from safeschool.storage import event_writer
+    from safeschool.storage.event_writer import SyncEventWriter, save_snapshot
+
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    nested = tmp_path / "yok" / "alt"
+    path = save_snapshot(nested, image, _event(1))
+    assert path is not None and Path(path).is_file()
+
+    monkeypatch.setattr(event_writer.cv2, "imwrite", lambda *_a, **_k: False)
+    repository = Repository(create_session_factory(str(tmp_path / "e.db")))
+    SyncEventWriter(repository, nested).submit(image, _event(2), created_at=1.0)
+    stored = repository.list_events()
+    assert len(stored) == 1 and stored[0].snapshot_path is None

@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from safeschool.vision import pose_detector as pd_module
+from safeschool.vision import inference as inference_module
 from safeschool.vision.pose_detector import (
     COCO_KEYPOINT_NAMES,
     PoseDetector,
@@ -113,15 +113,17 @@ class _FakeYOLO:
         self.predict_calls: list[dict] = []
         _FakeYOLO.last_instance = self
 
-    def predict(self, image, conf, device, verbose, half=False):  # noqa: ANN001 - test ikizi
+    def predict(self, images, conf, device, verbose, **precision):  # noqa: ANN001 - test ikizi
+        # Ultralytics surumune gore FP16 istegi `quantize=16` veya `half=True` gelir.
+        half = precision.get("quantize") == 16 or bool(precision.get("half"))
         self.predict_calls.append(
-            {"image": image, "conf": conf, "device": device, "verbose": verbose, "half": half}
+            {"image": images[0], "conf": conf, "device": device, "verbose": verbose, "half": half}
         )
         return [_one_person_result(track_id=None)]
 
 
 def test_pose_detector_forwards_conf_and_device(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pd_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
 
     detector = PoseDetector(weights="yolo11n-pose.pt", conf=0.4, device="cpu")
     image = np.zeros((4, 4, 3), dtype=np.uint8)
@@ -138,7 +140,7 @@ def test_pose_detector_forwards_conf_and_device(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_pose_detector_auto_device_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pd_module, "YOLO", _FakeYOLO)
+    monkeypatch.setattr(inference_module, "YOLO", _FakeYOLO)
 
     detector = PoseDetector(weights="yolo11n-pose.pt", conf=0.4, device="auto")
     detector.detect(np.zeros((4, 4, 3), dtype=np.uint8), timestamp=0.0, frame_index=0)

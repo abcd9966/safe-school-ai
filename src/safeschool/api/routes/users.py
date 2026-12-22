@@ -7,8 +7,14 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from safeschool.api.auth import AuthenticatedUser, get_repository, hash_api_key, require_admin
-from safeschool.api.schemas import UserCreate, UserCreatedOut, UserOut
+from safeschool.api.auth import (
+    AuthenticatedUser,
+    get_current_user,
+    get_repository,
+    hash_api_key,
+    require_admin,
+)
+from safeschool.api.schemas import ApiKeyRotatedOut, UserCreate, UserCreatedOut, UserOut
 from safeschool.storage.repository import Repository
 
 router = APIRouter()
@@ -45,3 +51,37 @@ def create_user(
         meta={"username": payload.username, "role": payload.role},
     )
     return UserCreatedOut(username=payload.username, role=payload.role, api_key=api_key)
+
+
+def _rotate(repo: Repository, actor: str, username: str) -> ApiKeyRotatedOut:
+    api_key = secrets.token_urlsafe(_API_KEY_BYTES)
+    rotated_at = time.time()
+    if not repo.rotate_user_api_key(username, hash_api_key(api_key), rotated_at):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kullanici yok")
+    repo.log_audit(
+        user=actor,
+        action="api_anahtari_donduruldu",
+        event_id=None,
+        timestamp=rotated_at,
+        meta={"username": username},
+    )
+    return ApiKeyRotatedOut(username=username, api_key=api_key, rotated_at=rotated_at)
+
+
+@router.post("/users/me/rotate-key", response_model=ApiKeyRotatedOut)
+def rotate_own_key(
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: Repository = Depends(get_repository),
+) -> ApiKeyRotatedOut:
+    """Her kullanici kendi anahtarini dondurebilir (eski anahtar aninda gecersiz)."""
+    return _rotate(repo, actor=user.username, username=user.username)
+
+
+@router.post("/users/{username}/rotate-key", response_model=ApiKeyRotatedOut)
+def rotate_user_key(
+    username: str,
+    user: AuthenticatedUser = Depends(require_admin),
+    repo: Repository = Depends(get_repository),
+) -> ApiKeyRotatedOut:
+    """Admin, kaybolan/sizan bir anahtari baska bir kullanici icin dondurur."""
+    return _rotate(repo, actor=user.username, username=username)

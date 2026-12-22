@@ -1,24 +1,32 @@
 """SQLAlchemy motoru, oturum fabrikasi ve ORM modelleri (CLAUDE.md Bolum 7).
 
+Sema degisiklikleri Alembic gecisleriyle (storage/migrations/versions) yapilir;
+yeni kolon eklerken ORM modeliyle birlikte yeni bir gecis dosyasi yazilir
+(`python scripts/db_migrate.py revision -m "..." --autogenerate`). SQLite
+varsayilandir; `storage.db_url` ile PostgreSQL secilebilir.
+
 Hicbir tabloda yuz, kimlik, ogrenci adi veya kalici kisi tanimlayicisi
 bulunmaz; `track_ids` oturum-ici gecici ID'lerdir.
 """
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
+from alembic import command
+from alembic.config import Config as AlembicConfig
 from sqlalchemy import (
     JSON,
+    Boolean,
     Engine,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     create_engine,
     event,
-    inspect,
-    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -29,9 +37,11 @@ class Base(DeclarativeBase):
 
 class EventRecord(Base):
     __tablename__ = "events"
+    # Tekillik indeksle saglanir (eski DB'lere ALTER ile eklenebilen tek yol).
+    __table_args__ = (Index("ix_events_event_key", "event_key", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    event_key: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    event_key: Mapped[str] = mapped_column(String, nullable=False)
     camera_id: Mapped[str] = mapped_column(String, nullable=False)
     event_type: Mapped[str] = mapped_column(String, nullable=False)
     severity: Mapped[str] = mapped_column(String, nullable=False)
@@ -80,6 +90,9 @@ class RuntimeStatusRecord(Base):
     event_write_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Kare alimindan (monotonik) islemenin bitisine kadar gecen sure.
     last_frame_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Yuk politikasi: seyreklesme aktif mi ve ortalama kare isleme suresi.
+    load_shedding_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    processing_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_at: Mapped[float] = mapped_column(Float, nullable=False)
 
 
@@ -101,6 +114,8 @@ class UserRecord(Base):
     username: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     role: Mapped[str] = mapped_column(String, nullable=False)
     api_key_hash: Mapped[str] = mapped_column(String, nullable=False)
+    # Son anahtar dondurme zamani (None: olusturuldugundan beri ayni anahtar).
+    api_key_rotated_at: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 # Pipeline, API ve panel ayni SQLite dosyasina ayri sureclerden erisir.
@@ -116,80 +131,54 @@ def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
-def _migrate_event_columns(engine: Engine) -> None:
-    """Eski prototip DB'lerine yikici olmayan ek kolon gecisi uygular.
-
-    Proje henüz tek makine prototipi oldugu icin Alembic bagimliligi eklemek
-    yerine sadece geriye uyumlu, additive SQLite gecisleri burada tutulur.
-    Yeni kurulumlarda `create_all` zaten tum alanlari olusturur.
-    """
-    tables = set(inspect(engine).get_table_names())
-    if "events" not in tables:
-        return
-    existing = {column["name"] for column in inspect(engine).get_columns("events")}
-    additions = {
-        "event_key": "VARCHAR",
-        "last_seen_at": "FLOAT",
-        "updated_at": "FLOAT",
-        "model_version": "VARCHAR",
-        "config_hash": "VARCHAR",
-        "zone_version": "VARCHAR",
-        "pipeline_run_id": "VARCHAR",
-    }
-    with engine.begin() as connection:
-        for name, sql_type in additions.items():
-            if name not in existing:
-                connection.execute(text(f"ALTER TABLE events ADD COLUMN {name} {sql_type}"))
-        # Eski satirlar kalici key ve zaman alanlari tasimiyordu. Deterministik
-        # bir key atanir: yeniden baslatmada geri yuklenen eski olaylar da
-        # `update_event_from_domain` ile ayni satira yazilabilir.
-        connection.execute(
-            text("UPDATE events SET event_key = 'legacy-' || id WHERE event_key IS NULL")
-        )
-        connection.execute(
-            text(
-                "UPDATE events SET last_seen_at = COALESCE(ended_at, created_at) "
-                "WHERE last_seen_at IS NULL"
-            )
-        )
-        connection.execute(
-            text("UPDATE events SET updated_at = created_at WHERE updated_at IS NULL")
-        )
-        connection.execute(
-            text(
-                "CREATE UNIQUE INDEX IF NOT EXISTS ix_events_event_key "
-                "ON events (event_key)"
-            )
-        )
+_MIGRATIONS_DIR = Path(__file__).with_name("migrations")
+_UPGRADED: set[str] = set()
+_UPGRADE_LOCK = threading.Lock()
 
 
-def _migrate_runtime_status_columns(engine: Engine) -> None:
-    tables = set(inspect(engine).get_table_names())
-    if "runtime_status" not in tables:
-        return
-    existing = {column["name"] for column in inspect(engine).get_columns("runtime_status")}
-    additions = {
-        "event_write_failures": "INTEGER NOT NULL DEFAULT 0",
-        "last_frame_latency_ms": "FLOAT",
-    }
-    with engine.begin() as connection:
-        for name, sql_type in additions.items():
-            if name not in existing:
-                connection.execute(
-                    text(f"ALTER TABLE runtime_status ADD COLUMN {name} {sql_type}")
-                )
+def alembic_config(url: str | None = None) -> AlembicConfig:
+    """Programatik Alembic ayari (alembic.ini gerekmez)."""
+    config = AlembicConfig()
+    config.set_main_option("script_location", str(_MIGRATIONS_DIR))
+    if url is not None:
+        config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    return config
 
 
-def create_engine_for(db_path: str) -> Engine:
-    if db_path != ":memory:":
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{db_path}")
-    event.listen(engine, "connect", _configure_sqlite_connection)
-    Base.metadata.create_all(engine)
-    _migrate_event_columns(engine)
-    _migrate_runtime_status_columns(engine)
+def upgrade_database(engine: Engine) -> None:
+    """Semayi son Alembic surumune getirir.
+
+    Alembic'ten once olusturulmus DB'ler de desteklenir: taban gecis idempotenttir
+    (eksik tablo/kolon eklenir, mevcut veri korunur). Ayni surecte ayni DB icin
+    yalnizca bir kez calisir."""
+    key = engine.url.render_as_string(hide_password=False)
+    with _UPGRADE_LOCK:
+        if key in _UPGRADED and key != "sqlite:///:memory:":
+            return
+        config = alembic_config()
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+        _UPGRADED.add(key)
+
+
+def database_url(db: str) -> str:
+    """`--db` degeri bir SQLAlchemy URL'i ("://" icerir) ya da SQLite dosya yoludur."""
+    if "://" in db:
+        return db
+    if db != ":memory:":
+        Path(db).parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{db}"
+
+
+def create_engine_for(db: str) -> Engine:
+    url = database_url(db)
+    engine = create_engine(url, pool_pre_ping=not url.startswith("sqlite"))
+    if engine.dialect.name == "sqlite":
+        event.listen(engine, "connect", _configure_sqlite_connection)
+    upgrade_database(engine)
     return engine
 
 
-def create_session_factory(db_path: str) -> sessionmaker[Session]:
-    return sessionmaker(bind=create_engine_for(db_path))
+def create_session_factory(db: str) -> sessionmaker[Session]:
+    return sessionmaker(bind=create_engine_for(db))

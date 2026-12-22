@@ -15,7 +15,6 @@ from __future__ import annotations
 import html
 import io
 import os
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,7 +26,23 @@ from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
 from safeschool.alerts.models import EventStatus, EventType, Severity
-from safeschool.config import ScheduleConfig, ScheduleWindowConfig, load_config
+from safeschool.config import (
+    PROTECTED_EVENT_TYPES,
+    ScheduleConfig,
+    ScheduleWindowConfig,
+    load_config,
+)
+
+try:  # `streamlit run dashboard/app.py` betik klasorunu, testler proje kokunu ekler
+    from dashboard.live_ops import (
+        AlertFeed,
+        camera_state,
+        latest_by_event,
+        metric,
+        parse_prometheus,
+    )
+except ImportError:  # pragma: no cover - streamlit calisma bicimi
+    from live_ops import AlertFeed, camera_state, latest_by_event, metric, parse_prometheus
 
 EVENT_TYPES = [t.value for t in EventType]
 SEVERITIES = [s.value for s in Severity]
@@ -259,6 +274,55 @@ def api_get_snapshot_bytes(event_id: int) -> bytes | None:
     return None
 
 
+def _get_json(path: str, *, auth: bool = True) -> Any | None:
+    """Basarisizlikta None (panel API olmadan da acilir)."""
+    try:
+        with _client() as client:
+            headers = None if auth else {"X-API-Key": ""}
+            response = client.get(path, headers=headers, timeout=2.0)
+    except httpx.HTTPError:
+        return None
+    if response.status_code not in (200, 503):  # /health/ready 503'te de govde dondurur
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def api_readiness() -> dict | None:
+    data = _get_json("/health/ready", auth=False)
+    return data if isinstance(data, dict) else None
+
+
+def api_runtime() -> list[dict] | None:
+    data = _get_json("/runtime")
+    return data if isinstance(data, list) else None
+
+
+def api_metrics() -> dict | None:
+    try:
+        with _client() as client:
+            response = client.get("/metrics", timeout=2.0)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    return parse_prometheus(response.text)
+
+
+@st.cache_resource(show_spinner=False)
+def _alert_feed(api_url: str, api_key: str) -> AlertFeed:
+    """API'nin outbox WebSocket'ini dinleyen tek arka plan baglantisi (adres+anahtar basina)."""
+    return AlertFeed(api_url, api_key).start()
+
+
+def alert_feed() -> AlertFeed | None:
+    if not st.session_state.get("api_key"):
+        return None
+    return _alert_feed(st.session_state["api_url"], st.session_state["api_key"])
+
+
 # --------------------------------------------------------------------------
 # Ortak yardimcilar
 # --------------------------------------------------------------------------
@@ -307,6 +371,68 @@ def _stream_src(url: str) -> str:
     return url
 
 
+def _camera_stream_url(stream_url: str, camera_id: str) -> str:
+    """Taban adres (http://host:8090) verildiyse kamera basina /stream/<id>."""
+    url = stream_url.strip().rstrip("/")
+    if "://" not in url:
+        url = "http://" + url
+    if url.split("://", 1)[1].count("/") == 0:
+        return f"{url}/stream/{camera_id}"
+    return url
+
+
+def _camera_tile_html(camera: dict, stream_url: str) -> str:
+    label, cls = camera_state(camera)
+    latency = camera.get("last_frame_latency_ms")
+    lat = f"{latency:.0f} ms" if isinstance(latency, int | float) else "-"
+    src = _esc(_camera_stream_url(stream_url, camera["camera_id"])) if stream_url else ""
+    video = f'<div class="livewrap"><img src="{src}"></div>' if stream_url else ""
+    return (
+        f'<div class="mod"><div class="name">{_esc(camera["camera_id"])}</div>'
+        f'<span class="state {cls}">{_esc(label)}</span>'
+        f'<div class="how">Kare {camera.get("frames_processed", 0)} · gecikme {lat} · '
+        f'atlanan {camera.get("dropped_frames", 0)}</div>{video}</div>'
+    )
+
+
+def _render_live_alerts() -> None:
+    """Outbox WebSocket'inden gelen uyarilar; yeni olayda bildirim (toast)."""
+    feed = alert_feed()
+    if feed is None:
+        _empty(
+            "Canlı uyarı bağlantısı yok", "<br>Soldaki Bağlantı bölümüne API anahtarını girin."
+        )
+        return
+    snapshot = feed.snapshot()
+    seen = st.session_state.get("feed_seen_seq")
+    if seen is None:  # ilk acilista eski mesajlar icin bildirim gosterme
+        seen = snapshot.last_seq
+    for message in snapshot.messages:
+        payload = message.payload
+        if message.seq > seen and payload.get("message_type") == "event.created":
+            phrase = ALERT_PHRASE.get(payload.get("event_type", ""), "Olası olay")
+            st.toast(
+                f"{phrase} tespit edildi — kontrol ediniz ({payload.get('camera_id', '')})",
+                icon="⚠️" if payload.get("severity") != "KRITIK" else "🚨",
+            )
+    st.session_state["feed_seen_seq"] = snapshot.last_seq
+    if snapshot.connected:
+        state = '<span class="conn on">Canlı bağlantı açık</span>'
+    else:
+        error = f": {_esc(snapshot.last_error)}" if snapshot.last_error else ""
+        state = f'<span class="conn off">Yeniden bağlanıyor{error}</span>'
+
+    st.markdown(state, unsafe_allow_html=True)
+    events = latest_by_event(snapshot.messages)
+    if events:
+        st.markdown("".join(_mini_event_html(e) for e in events[:8]), unsafe_allow_html=True)
+    else:
+        _empty(
+            "Henüz canlı uyarı yok",
+            "<br>Sistem bir olası olay bulduğunda burada anında görünür.",
+        )
+
+
 def render_live_page() -> None:
     _render_topbar("Canlı")
     events = api_list_events()
@@ -316,47 +442,47 @@ def render_live_page() -> None:
     left, right = st.columns([2, 1], gap="large")
 
     with left:
-        _section("Canlı kamera akışı")
+        _section("Kameralar")
         stream_url = st.text_input(
             "MJPEG akış adresi",
             value=st.session_state.get(
                 "stream_url", os.environ.get("SAFESCHOOL_STREAM_URL", "")
             ),
-            placeholder="http://localhost:8090/stream",
+            placeholder="http://localhost:8090",
             label_visibility="collapsed",
-            help="run_pipeline.py --stream-port 8090 ile başlatılan işaretli akış",
+            help="run_pipeline.py --stream-port 8090 (çoklu kamerada --all-sources ile) "
+            "başlatılan işaretli akışın adresi",
         )
         st.session_state["stream_url"] = stream_url
-        if stream_url:
+        cameras = api_runtime() or []
+        if cameras:
+            columns = st.columns(2 if len(cameras) > 1 else 1, gap="medium")
+            for i, camera in enumerate(cameras):
+                with columns[i % len(columns)]:
+                    st.markdown(_camera_tile_html(camera, stream_url), unsafe_allow_html=True)
+            if stream_url:
+                st.caption("İşaretli canlı akış: iskelet, kutu ve olay bandı.")
+        elif stream_url:
             st.markdown(
                 f'<div class="livewrap"><img src="{_esc(_stream_src(stream_url))}"></div>',
                 unsafe_allow_html=True,
             )
-            st.caption(
-                "İşaretli canlı akış: iskelet, kutu ve olay bandı. Baş bölgeleri bulanıktır."
-            )
+            st.caption("İşaretli canlı akış: iskelet, kutu ve olay bandı.")
         else:
             _empty(
-                "Canlı akış bağlı değil",
-                "<br>Proje klasöründe ayrı bir terminalde sistemi yayın moduyla başlatın:<br>"
-                "<code>python scripts/run_pipeline.py --source data/samples/fall.mp4 "
-                "--db data/db/events.db --stream-port 8090</code><br>"
-                "Okul kamerası için <code>--source</code> yerine kameranın "
-                "<code>rtsp://kullanici:parola@kamera-ip:554/stream</code> adresini yazın; "
-                "sonra <code>http://localhost:8090/stream</code> adresini yukarıya girin.",
+                "Kamera bilgisi yok",
+                "<br>Tüm kameraları tek süreçte başlatın:<br>"
+                "<code>python scripts/run_pipeline.py --all-sources --db data/db/events.db "
+                "--stream-port 8090</code><br>Tek video için "
+                "<code>--source data/samples/fall.mp4</code> kullanılabilir. Okul kamerası "
+                "<code>configs/default.yaml</code> içinde "
+                "<code>rtsp://kullanici:parola@kamera-ip:554/stream</code> olarak tanımlanır; "
+                "sonra yukarıya <code>http://localhost:8090</code> yazın.",
             )
 
     with right:
-        _section("Son olaylar")
-        auto_refresh = st.toggle("3 saniyede bir yenile", value=False)
-        if events:
-            st.markdown("".join(_mini_event_html(e) for e in events[:8]), unsafe_allow_html=True)
-        elif events is not None:
-            _empty("Henüz olay yok", "<br>Sistem bir olası olay bulduğunda burada görünür.")
-
-    if auto_refresh:
-        time.sleep(3)
-        st.rerun()
+        _section("Canlı uyarılar")
+        st.fragment(run_every=2.0)(_render_live_alerts)()
 
 
 # --------------------------------------------------------------------------
@@ -415,7 +541,7 @@ def _render_event_card(event: dict) -> None:
     with st.expander("Görüntü ve işlemler"):
         snapshot = api_get_snapshot_bytes(event["id"])
         if snapshot:
-            st.image(snapshot, caption="Olay görüntüsü (baş bölgeleri bulanık)", width=360)
+            st.image(snapshot, caption="Olay görüntüsü", width=360)
         else:
             st.caption("Bu olay için kayıtlı görüntü yok.")
         _render_status_actions(event, "evt")
@@ -458,7 +584,7 @@ def _render_weapon_card(event: dict) -> None:
             else:
                 st.caption("El kırpıntısının konumu kayıtlı değil.")
         with cols[1]:
-            st.image(snapshot, caption="Tam kare (baş bölgeleri bulanık)")
+            st.image(snapshot, caption="Tam kare")
     else:
         st.caption("Bu olay için kayıtlı görüntü yok.")
 
@@ -575,8 +701,8 @@ MEASURED = {
     "fall": "UR Fall gerçek video: yakalama <b>%100</b>, kesinlik <b>%100</b>, "
     "gecikme <b>3,55 sn</b>",
     "intrusion": "UR Fall gerçek video: yakalama <b>%100</b>, gecikme <b>3,83 sn</b>",
-    "fight": "RWF-2000 (400 video), kural + doğrulayıcı tam yol: yakalama <b>%72,0</b>, "
-    "kesinlik <b>%83,2</b>, yanlış alarm <b>%14,5</b>",
+    "fight": "RWF-2000 (400 video), kural + doğrulayıcı tam yol: yakalama <b>%71,0</b>, "
+    "kesinlik <b>%87,7</b>, yanlış alarm <b>%10,0</b>",
     "weapon": "10.345 ayrılmış el kırpıntısı, eşik 0,36: yakalama <b>%86,0</b>, "
     "yanlış alarm <b>%4,7</b>",
     "smoke": "14.297 FASDD_CV test görüntüsü, eşik 0,40: alarm <b>%97,0</b>, "
@@ -593,6 +719,75 @@ def _module_html(name: str, how: str, state: str, state_cls: str, result: str = 
     )
 
 
+_READY_LABEL = {
+    "ok": ("Hazır", "on"),
+    "degraded": ("Dikkat gerekiyor", "part"),
+    "unavailable": ("Erişilemiyor", "off"),
+}
+
+
+def _fmt_seconds(value: float | None) -> str:
+    if value is None or value != value:  # NaN
+        return "-"
+    return f"{value:.2f} sn"
+
+
+def _render_live_status(config: Any) -> None:
+    """Calisan sistemin anlik durumu: hazirlik, kameralar, iletim gecikmesi."""
+    _section("Canlı sistem durumu")
+    ready = api_readiness()
+    if ready is None:
+        _empty("API'ye ulaşılamıyor", "<br>Hazırlık bilgisi alınamadı.")
+        return
+    label, cls = _READY_LABEL.get(ready.get("status", ""), ("Bilinmiyor", "off"))
+    metrics = api_metrics() or {}
+    p50 = metric(metrics, "safeschool_alert_delivery_seconds", quantile="0.5")
+    p95 = metric(metrics, "safeschool_alert_delivery_seconds", quantile="0.95")
+    cameras = ready.get("cameras", [])
+    shedding = sum(1 for c in cameras if c.get("load_shedding_active"))
+    st.markdown(
+        '<div class="kpis">'
+        f'<div class="kpi"><div class="val"><span class="state {cls}">{_esc(label)}</span>'
+        '</div><div class="lbl">Hazırlık</div></div>'
+        f'<div class="kpi"><div class="val">{len(cameras)}</div>'
+        '<div class="lbl">Rapor veren kamera</div></div>'
+        f'<div class="kpi"><div class="val">{ready.get("pending_outbox", 0)}</div>'
+        '<div class="lbl">İletilmemiş bildirim</div></div>'
+        f'<div class="kpi"><div class="val">{_fmt_seconds(p50)} / {_fmt_seconds(p95)}</div>'
+        '<div class="lbl">Olay → panel (p50 / p95)</div></div></div>',
+        unsafe_allow_html=True,
+    )
+    for reason in ready.get("reasons", []):
+        st.warning(reason)
+    if not metrics:
+        st.caption("İletim gecikmesi için API anahtarı gerekir (/metrics).")
+    if cameras:
+        tiles = []
+        for camera in cameras:
+            cam_label, cam_cls = camera_state(camera)
+            processing = camera.get("processing_ms")
+            latency = camera.get("last_frame_latency_ms")
+            how = (
+                f"İşlenen kare {camera.get('frames_processed', 0)} · atlanan "
+                f"{camera.get('dropped_frames', 0)} · işleme "
+                f"{f'{processing:.0f} ms' if isinstance(processing, int | float) else '-'} · "
+                f"gecikme {f'{latency:.0f} ms' if isinstance(latency, int | float) else '-'} · "
+                f"yazım kuyruğu {camera.get('event_queue_depth', 0)} · yazım hatası "
+                f"{camera.get('event_write_failures', 0)}"
+            )
+            tiles.append(_module_html(camera["camera_id"], how, cam_label, cam_cls))
+        st.markdown("".join(tiles), unsafe_allow_html=True)
+    shed = config.load_shedding
+    protected = ", ".join(_type_label(t.value) for t in sorted(PROTECTED_EVENT_TYPES))
+    sheddable = ", ".join(_type_label(t.value) for t in shed.sheddable) or "yok"
+    st.caption(
+        f"Yük politikası ({'açık' if shed.enabled else 'kapalı'}): kare işleme süresi kare "
+        f"bütçesini aşarsa {sheddable} modülleri {shed.slowdown_factor} karede bir çalışır; "
+        f"{protected} her karede çalışmaya devam eder."
+        + (f" Şu an {shedding} kamerada seyreltme aktif." if shedding else "")
+    )
+
+
 def render_system_page() -> None:
     _render_topbar("Sistem")
     try:
@@ -600,6 +795,7 @@ def render_system_page() -> None:
     except (FileNotFoundError, ValueError) as exc:
         st.error(f"Config okunamadı: {exc}")
         return
+    _render_live_status(config)
 
     det = config.detectors
     zones = len(config.zones)

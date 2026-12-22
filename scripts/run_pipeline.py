@@ -27,6 +27,7 @@ from safeschool.ingest.video_source import VideoSource
 from safeschool.logging_setup import setup_logging
 from safeschool.pipeline import Pipeline
 from safeschool.supervisor import MultiCameraSupervisor, PipelineFactory
+from safeschool.vision.inference import ModelRegistry
 from safeschool.vision.pose_detector import SKELETON_EDGES, PersonObservation
 from safeschool.vision.tracker import PoseTracker
 
@@ -183,15 +184,17 @@ _SEVERITY_BGR = {"BILGI": (255, 160, 60), "UYARI": (0, 180, 255), "KRITIK": (0, 
 
 
 def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
-    """MJPEG yayini icin per-kare observer kurar ve sunucuyu baslatir.
-
-    Kareyi KOPYALAYIP isaretler (ham frame.image degismez); iskelet/bbox cizer
-    ve o karede yeni olay varsa belirgin bir uyari bandi ekler."""
+    """Tek kamera: MJPEG sunucusunu baslatir ve per-kare observer dondurur."""
     from safeschool.api.mjpeg_stream import FrameBroadcaster, start_mjpeg_server
 
     broadcaster = FrameBroadcaster()
     start_mjpeg_server(broadcaster, port=port)
+    return _make_stream_observer(broadcaster)
 
+
+def _make_stream_observer(broadcaster):  # noqa: ANN001, ANN202 - closure tipi acik degil
+    """Kareyi KOPYALAYIP isaretler (ham frame.image degismez); iskelet/bbox cizer
+    ve o karede yeni olay varsa belirgin bir uyari bandi ekler."""
     timing = {"last": None, "fps": 0.0}
 
     def observer(frame, observations, new_events) -> None:  # noqa: ANN001
@@ -216,9 +219,24 @@ def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
 
 
 def _run_all_sources(args: argparse.Namespace) -> int:
-    if args.source is not None or args.camera is not None or args.stream_port is not None:
-        raise SystemExit("--all-sources ile --source/--camera/--stream-port birlikte kullanilamaz")
+    if args.source is not None or args.camera is not None:
+        raise SystemExit("--all-sources ile --source/--camera birlikte kullanilamaz")
     config = load_config(args.config, overrides_path=args.overrides)
+    # --stream-port: tek sunucu, kamera basina /stream/<kamera_id> (panel coklu gorunum).
+    hub = None
+    if args.stream_port:
+        from safeschool.api.mjpeg_stream import BroadcasterHub, start_mjpeg_server
+
+        hub = BroadcasterHub()
+        for source in config.sources:
+            hub.get(source.id)
+        start_mjpeg_server(hub, port=args.stream_port)
+    # Tum kameralar ayni model orneklerini paylasir; poz ve COCO modelleri
+    # kameralar arasi toplu (batch) cikarimla calisir.
+    registry = ModelRegistry(
+        max_batch=config.inference.resolve_max_batch(len(config.sources)),
+        max_wait_ms=config.inference.max_wait_ms,
+    )
 
     def factory_for(source: SourceConfig) -> PipelineFactory:
         def build() -> Pipeline:
@@ -230,6 +248,10 @@ def _run_all_sources(args: argparse.Namespace) -> int:
                 config_watcher=OverridesWatcher(
                     args.config, args.overrides, poll_s=config.maintenance.overrides_poll_s
                 ),
+                registry=registry,
+                frame_observer=(
+                    _make_stream_observer(hub.get(source.id)) if hub is not None else None
+                ),
             )
 
         return build
@@ -238,15 +260,26 @@ def _run_all_sources(args: argparse.Namespace) -> int:
         {source.id: factory_for(source) for source in config.sources},
         restart_delays_s=config.supervisor.restart_delays_s,
         max_restarts=config.supervisor.max_restarts,
+        stale_after_s=config.supervisor.stale_frame_after_s,
+        watchdog_interval_s=config.supervisor.watchdog_interval_s,
     )
     logger.info("%d kamera baslatiliyor: %s", len(supervisor.camera_ids), supervisor.camera_ids)
-    new_events = supervisor.run()
+    try:
+        new_events = supervisor.run()
+    finally:
+        for weights, stats in registry.batch_stats().items():
+            logger.info(
+                "Toplu cikarim %s: %d gecis, ortalama %.2f kare/gecis",
+                weights, stats.batches, stats.mean_batch_size,
+            )
+        registry.close()
     for status in supervisor.statuses():
         logger.info(
-            "Kamera %s: durum=%s, yeniden baslatma=%d, olay=%d%s",
+            "Kamera %s: durum=%s, yeniden baslatma=%d (bekci %d), olay=%d%s",
             status.camera_id,
             status.state.value,
             status.restarts,
+            status.stale_restarts,
             status.events_created,
             f", son hata={status.last_error}" if status.last_error else "",
         )
