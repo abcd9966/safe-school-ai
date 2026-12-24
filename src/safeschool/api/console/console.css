@@ -180,7 +180,7 @@ select:focus, input:focus { border-color: var(--accent2); }
 .cam.alerting { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 28px -6px var(--c); animation: cam-alert 1.2s ease-in-out 3; }
 @keyframes cam-alert { 50% { box-shadow: 0 0 0 3px var(--c), 0 0 40px -2px var(--c); } }
 .cam .view { aspect-ratio: 16 / 9; background: #05080d; position: relative; display: grid; place-items: center; overflow: hidden; }
-.cam .view img { width: 100%; height: 100%; object-fit: contain; display: block; position: relative; z-index: 1; background: #05080d; }
+.cam .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; z-index: 1; background: #05080d; }
 .cam .view img.hidden { display: none; }
 .cam .noimg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--dim); padding: 20px; font-size: 13px; }
 .cam .noimg svg { width: 38px; height: 38px; margin-bottom: 8px; }
@@ -229,7 +229,7 @@ select:focus, input:focus { border-color: var(--accent2); }
 .dhead .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .dgrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .snap { position: relative; background: #05080d; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); aspect-ratio: 16 / 9; display: grid; place-items: center; cursor: zoom-in; }
-.snap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.snap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .snap .hint { position: absolute; right: 10px; bottom: 10px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; align-items: center; }
 .actions .note { color: var(--muted); font-size: 12.5px; }
