@@ -19,7 +19,7 @@ body-pose skeletons (not faces), and alerts a human operator, who confirms every
 | Restricted-zone entry (`INTRUSION`) | foot point inside a polygon + time schedule | demo: 100% |
 | Fight (`FIGHT`) | close people + fast wrists + duration, then a learned skeleton-sequence verifier | RWF-2000 held-out 400 videos: recall 71.0% / precision 87.7% / false alarms 10.0% (rules alone: 36%) |
 | Crowd, panic, climbing, vehicle, unattended bag | zone counts, motion, COCO objects | code + tests; real-video evaluation pending |
-| Weapon, smoke/fire | separate trained models | crop/image level only; **off by default** until event-level tests pass |
+| Weapon, smoke/fire | separate trained models | **off by default**; weapon: 142 false alarms/hour on unseen real CCTV (200 RWF-2000 non-fight videos), so it stays off until event-level targets pass |
 
 Speed (end to end, 640×480, nano pose model): **12.1 FPS on a laptop CPU**, 49.8 FPS on an RTX 3050 laptop GPU.
 
@@ -83,7 +83,9 @@ prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakı
 > `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 498 test geçiyor, ruff temiz.
 > Silah ve duman/alev için **eğitilmiş modeller var** ama ikisi de
 > **varsayılan olarak kapalı**. WEAPON (`runs/weapon_crop_full/best.pt`) el
-> kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi;
+> kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi (bölme video
+> karelerini sızdırdığı için iyimser), ama eğitimde görmediği gerçek CCTV'de (RWF-2000
+> kavgasız 200 video) **saatte 142 yanlış alarm** verdi;
 > SMOKE_FIRE (`runs/smoke_fire/smoke_fire_m_v2/weights/best.pt`) FASDD_CV test
 > görüntülerinde eşik 0,40'ta recall %97 / yanlış alarm %0,5 verdi. Olay
 > düzeyindeki (gerçek video, zor negatif) testler yapılana kadar açılmazlar.
@@ -306,8 +308,9 @@ Kod hazır (`vision/hand_crops.py`, `vision/weapon_detector.py`,
 `detectors.weapon.model_weights: null` ve `enabled_cameras: []` olduğu için
 **çalışma zamanında devre dışıdır**. Kırpıntı düzeyinde hedefi tutturan bir model
 var (`runs/weapon_crop_full/best.pt`, eşik 0,36: recall %86,0 / yanlış alarm %4,7),
-ancak CLAUDE.md Bölüm 2.1'deki olay düzeyi hedefler (yanlış alarm ≤1/kamera-gün,
-gecikme ≤2 sn) gerçek videoda ölçülmeden açılmaz. Destekleyici duruş sinyali
+ancak olay düzeyinde hedefi tutmuyor: `scripts/evaluate_weapon_negative_videos.py` ile
+RWF-2000 val NonFight'ta (200 video, 16,4 dk) saatte 142 yanlış alarm (hedef ≤1/kamera-gün).
+CLAUDE.md Bölüm 2.1'deki olay düzeyi hedefler tutmadan açılmaz. Destekleyici duruş sinyali
 (`detectors.weapon.posture`): kol öne uzatılıp sabit tutuluyorsa mevcut bir
 tespitin skoru artar; tespit yoksa tek başına hiçbir zaman uyarı üretmez. Açmak için:
 

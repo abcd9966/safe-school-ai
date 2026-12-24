@@ -218,8 +218,8 @@ footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);disp
       <div class="copy">
         <div class="eyebrow">03 · Weapons and knives</div>
         <h2>It takes a close look at what is in the hand.</h2>
-        <p>A high-resolution crop around each wrist is searched for handguns, long guns and knives. On 10,345 crops never seen in training, 86% of weapons were caught.</p>
-        <div class="stat"><div class="c"><b>86%</b><span>caught</span></div><div><b>4.7%</b><span>false alarms</span></div></div>
+        <p>A high-resolution crop around each wrist is searched for handguns, long guns and knives. The module is built but switched off: on 16 minutes of real CCTV it had never seen, it raised 142 false alarms per hour. It stays off until it meets its targets.</p>
+        <div class="stat"><div class="c"><b>142</b><span>false alarms / hour</span></div><div><b>Off</b><span>until targets are met</span></div></div>
       </div>
     </section>
 
@@ -273,7 +273,7 @@ footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);disp
     <p class="lead">These results were measured on test data the models never saw in training. Each card says which data it was measured on.</p>
     <div class="grid g3">
       <div class="card metric"><div class="num">100%</div><div class="sub"><span>Falls caught</span><span>Precision <b>100%</b></span></div><div class="src">UR Fall real videos · mean delay 3.55 s</div></div>
-      <div class="card metric"><div class="num">86<small>.0%</small></div><div class="sub"><span>Weapons caught</span><span>False alarms <b>4.7%</b></span></div><div class="src">10,345 held-out hand crops · threshold 0.36</div></div>
+      <div class="card metric"><div class="num">142<small>/h</small></div><div class="sub"><span>Weapon false alarms</span><span>Module <b>off</b></span></div><div class="src">RWF-2000, 200 non-fight videos (16.4 min) · full system path · threshold 0.36</div></div>
       <div class="card metric"><div class="num">97<small>.0%</small></div><div class="sub"><span>Smoke/fire caught</span><span>False alarms <b>0.5%</b></span></div><div class="src">14,297 FASDD_CV test images · threshold 0.40</div></div>
       <div class="card metric"><div class="num">71<small>.0%</small></div><div class="sub"><span>Fights caught</span><span>Precision <b>87.7%</b></span></div><div class="src">RWF-2000, 400 held-out videos · full system path · false alarms 10.0% (rules alone: 36%)</div></div>
       <div class="card metric"><div class="num">100%</div><div class="sub"><span>Restricted-zone entry</span><span>Delay <b>3.83 s</b></span></div><div class="src">UR Fall real videos</div></div>
