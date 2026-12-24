@@ -33,6 +33,8 @@ Speed (end to end, 640×480, nano pose model): **12.1 FPS on a laptop CPU**, 49.
 
 ## Architecture
 
+![SafeSchool AI architecture](docs/architecture.png)
+
 Camera → YOLO11-Pose + ByteTrack → per-track keypoint buffer → event detectors →
 temporal confirmation (k-of-n, cooldown, one alert per incident) → SQLite/PostgreSQL
 with a transactional outbox → FastAPI (REST + WebSocket) → operator console
