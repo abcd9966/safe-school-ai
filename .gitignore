@@ -29,3 +29,8 @@ configs/overrides.yaml
 
 # Yerel gizli ayarlar (ornek: SAFESCHOOL_DB_PASSWORD)
 .env
+
+# Tarayici demosu: scripts/build_web_demo.py uretir
+site/try/vendor/*.wasm
+site/try/vendor/*.mjs
+site/try/media/

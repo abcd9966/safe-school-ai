@@ -307,6 +307,30 @@ def test_system_summary_reports_modules_without_personal_data(tmp_path: Path) ->
     assert body["sheddable"] == ["VEHICLE", "UNATTENDED", "CROWD"]
 
 
+def test_system_summary_speaks_english_on_request(tmp_path: Path) -> None:
+    config = load_config("configs/default.yaml")
+    app = create_app(str(tmp_path / "s.db"), config=config)
+    app.state.repository.create_user("op", role="operator", api_key_hash=hash_api_key("k"))
+    with TestClient(app) as c:
+        tr = c.get("/system", headers={"X-API-Key": "k"}).json()
+        en = c.get("/system?lang=en", headers={"X-API-Key": "k"}).json()
+        bad = c.get("/system?lang=de", headers={"X-API-Key": "k"})
+    tr_mods = {m["key"]: m for m in tr["modules"]}
+    en_mods = {m["key"]: m for m in en["modules"]}
+    # Ayni moduller ve durumlar; yalnizca metinler degisir.
+    assert tr_mods.keys() == en_mods.keys()
+    assert all(tr_mods[k]["state"] == en_mods[k]["state"] for k in tr_mods)
+    assert tr_mods["fall"]["name"] == "Düşme ve yerde hareketsizlik"
+    assert en_mods["fall"]["name"] == "Fall and lying still"
+    assert en_mods["weapon"]["state_label"] == "Off · test pending"
+    assert "recall 71.0%" in en_mods["fight"]["measured"]
+    turkish = set("çğıöşüÇĞİÖŞÜ")
+    for m in en["modules"]:
+        text = m["name"] + m["state_label"] + m["how"] + (m["measured"] or "")
+        assert not turkish & set(text), text
+    assert bad.status_code == 422
+
+
 def test_console_is_served_and_root_redirects(client: TestClient) -> None:
     res = client.get("/", follow_redirects=False)
     assert res.status_code in (302, 307)

@@ -6,6 +6,8 @@ body-pose skeletons (not faces), and alerts a human operator, who confirms every
 
 - **Website:** https://safeschool-ai.vercel.app/en/ (Türkçe: https://safeschool-ai.vercel.app/)
 - **Demo video:** on the website (real operator console, recorded live)
+- **Try it in your browser:** https://safeschool-ai.vercel.app/try/ — the same pose model and
+  fall rule run on your device (ONNX Runtime Web); no video leaves the browser
 - **Documentation language:** this summary is in English; the detailed documentation
   below and [`CLAUDE.md`](CLAUDE.md) (architecture and rules) are in Turkish.
 
@@ -38,7 +40,7 @@ Speed (end to end, 640×480, nano pose model): **12.1 FPS on a laptop CPU**, 49.
 Camera → YOLO11-Pose + ByteTrack → per-track keypoint buffer → event detectors →
 temporal confirmation (k-of-n, cooldown, one alert per incident) → SQLite/PostgreSQL
 with a transactional outbox → FastAPI (REST + WebSocket) → operator console
-(vanilla JS, no build step, served by the API at `/console/`). One process runs many
+(vanilla JS, no build step, served by the API at `/console/`, English and Turkish). One process runs many
 cameras with a shared model and batched inference; a watchdog restarts stuck cameras;
 under load only low-priority detectors are slowed down.
 
@@ -52,11 +54,15 @@ python scripts/create_user.py --db data/db/demo.db --username admin1 --api-key c
 python scripts/run_pipeline.py --source data/samples/fall.mp4 --config configs/demo.yaml --db data/db/demo.db --stream-port 8090
 SAFESCHOOL_DB=data/db/demo.db uvicorn safeschool.api.main:app_factory --factory   # PowerShell: $env:SAFESCHOOL_DB="data/db/demo.db"; uvicorn ...
 # open http://localhost:8000/console/ and sign in with the API key
-pytest                                                   # 497 tests
+pytest                                                   # 498 tests
 ```
 
 Docker: `docker compose up` (API, console, settings panel and Caddy with local TLS; the
 pipeline runs with `--profile pipeline`).
+
+Browser demo (`site/try/`): `python scripts/build_web_demo.py` exports the pose model to
+ONNX, fetches ONNX Runtime Web and copies the UR Fall sample; then serve `site/` with any
+static server that sends the COOP/COEP headers in `site/vercel.json`.
 
 ## Data and licences
 
@@ -74,7 +80,7 @@ Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erke
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
 > **Durum:** Faz 0–10 + Bölüm 12.1'in tamamı (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 497 test geçiyor, ruff temiz.
+> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 498 test geçiyor, ruff temiz.
 > Silah ve duman/alev için **eğitilmiş modeller var** ama ikisi de
 > **varsayılan olarak kapalı**. WEAPON (`runs/weapon_crop_full/best.pt`) el
 > kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi;

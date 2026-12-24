@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafeSchool AI · Try it in your browser</title>
+<meta name="description" content="Run SafeSchool AI's pose model and fall rule in your browser. Nothing is uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%279%27 fill=%27%2337cabf%27/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0a1118; --panel:#131f2a; --line:#22313e; --text:#e9eff4; --muted:#97a9b7; --faint:#62778a;
+  --accent:#37cabf; --warn:#f3ab3d;
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+header{display:flex;align-items:center;gap:1rem;padding:1rem clamp(1rem,4vw,2.5rem);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;letter-spacing:-.02em;text-decoration:none;display:flex;gap:.55rem;align-items:center}
+.logo i{width:22px;height:22px;border-radius:7px;background:conic-gradient(from 210deg,var(--accent),#1d7d77,var(--accent))}
+.logo b{color:var(--accent)}
+header nav{margin-left:auto;display:flex;gap:1rem;font-size:.9rem;color:var(--muted)}
+header nav a{text-decoration:none}
+header nav a:hover{color:var(--text)}
+main{max-width:1180px;margin:0 auto;padding:2rem clamp(1rem,4vw,2.5rem) 3rem}
+h1{font-size:clamp(1.6rem,3.4vw,2.4rem);letter-spacing:-.02em;line-height:1.15}
+.lead{color:var(--muted);max-width:62ch;margin:.7rem 0 1.4rem}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:1.2rem;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+.stage{position:relative;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;aspect-ratio:4/3}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+body.mirror .stage video,body.mirror .stage canvas{transform:scaleX(-1)}
+.stage .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--faint);font-size:.95rem;text-align:center;padding:2rem}
+.stage.on .empty{display:none}
+#banner{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,14,4,.92);border:1px solid var(--warn);
+  color:#ffe2b3;font-weight:700;padding:.55rem 1rem;border-radius:10px;white-space:nowrap;font-size:.95rem}
+#banner.hidden{display:none}
+.controls{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0 .5rem}
+button{font:inherit;font-weight:650;font-size:.92rem;color:var(--text);padding:.6rem 1rem;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#04201e}
+#status{color:var(--muted);font-size:.9rem;min-height:1.4em}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1rem 1.1rem}
+.card h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);margin-bottom:.6rem}
+dl{display:grid;grid-template-columns:1fr auto;gap:.42rem .8rem;font-size:.92rem}
+dt{color:var(--muted)} dd{font-variant-numeric:tabular-nums;font-weight:650;text-align:right}
+.rule{font-size:.86rem;color:var(--muted);margin-top:.9rem;border-top:1px solid var(--line);padding-top:.8rem}
+.rule code{color:var(--text);font-size:.82rem}
+.notes{margin-top:1.8rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem}
+.notes p{color:var(--muted);font-size:.9rem}
+.notes b{color:var(--text)}
+footer{border-top:1px solid var(--line);color:var(--faint);font-size:.8rem;padding:1.2rem clamp(1rem,4vw,2.5rem)}
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" id="back" href="../en/"><i></i><span>SafeSchool <b>AI</b></span></a>
+  <nav><a href="https://github.com/abcd9966/safe-school-ai">GitHub</a><a id="lang" href="?lang=tr">TR</a></nav>
+</header>
+<main>
+  <h1 data-en="Try it in your browser" data-tr="Tarayıcında dene"></h1>
+  <p class="lead"
+     data-en="This page runs the system's own pose model (YOLO11n-pose) and its fall rule, with the same thresholds, entirely on your device. Video is never uploaded: there is no server behind this page, only static files."
+     data-tr="Bu sayfa sistemin kendi poz modelini (YOLO11n-pose) ve düşme kuralını, aynı eşiklerle, tamamen senin cihazında çalıştırır. Görüntü hiçbir yere gönderilmez: bu sayfanın arkasında sunucu yok, yalnızca statik dosyalar var."></p>
+  <div class="grid">
+    <section>
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="empty" data-en="Pick the sample video or your camera." data-tr="Örnek videoyu ya da kameranı seç."></div>
+        <div id="banner" class="hidden" data-en="Possible fall detected — please check" data-tr="Olası düşme tespit edildi — kontrol ediniz"></div>
+      </div>
+      <div class="controls">
+        <button class="primary" id="btn-sample" data-en="Play sample (UR Fall)" data-tr="Örneği oynat (UR Fall)"></button>
+        <button id="btn-camera" data-en="Use my camera" data-tr="Kameramı kullan"></button>
+        <button id="btn-stop" data-en="Stop" data-tr="Durdur"></button>
+      </div>
+      <p id="status"></p>
+    </section>
+    <aside class="card">
+      <h2 data-en="Live measurements" data-tr="Canlı ölçümler"></h2>
+      <dl>
+        <dt data-en="People" data-tr="Kişi"></dt><dd id="m-people">—</dd>
+        <dt data-en="Frames per second" data-tr="Saniyede kare"></dt><dd id="m-fps">—</dd>
+        <dt data-en="Model time" data-tr="Model süresi"></dt><dd id="m-ms">—</dd>
+        <dt data-en="Torso angle" data-tr="Gövde açısı"></dt><dd id="m-angle">—</dd>
+        <dt data-en="Box width / height" data-tr="Kutu en / boy"></dt><dd id="m-aspect">—</dd>
+        <dt data-en="Hip drop speed" data-tr="Kalça düşüş hızı"></dt><dd id="m-drop">—</dd>
+        <dt data-en="Posture" data-tr="Duruş"></dt><dd id="m-posture">—</dd>
+      </dl>
+      <p class="rule"
+         data-en="Fall rule: within <code>1.5 s</code> the hip drops faster than <code>1.2</code> body heights per second, <b>and</b> the person ends up lying (torso ≥ <code>60°</code> and box wider than tall) or collapsed to half their height. Confirmed in <code>3 of 5</code> frames."
+         data-tr="Düşme kuralı: <code>1,5 sn</code> içinde kalça saniyede <code>1,2</code> boydan hızlı düşer <b>ve</b> kişi yatay (gövde ≥ <code>60°</code>, kutu boyundan geniş) ya da boyunun yarısına çökmüş kalır. <code>5 karenin 3'ünde</code> doğrulanır."></p>
+    </aside>
+  </div>
+  <div class="notes">
+    <p data-en="<b>What is simplified.</b> One person (the largest), no multi-person tracking, no zones, no database. The full system runs 11 detectors on many cameras and sends alerts to an operator console."
+       data-tr="<b>Neler sadeleştirildi.</b> Tek kişi (en büyüğü); çok kişili takip, bölge ve veritabanı yok. Tam sistem birçok kamerada 11 dedektör çalıştırır ve uyarıları operatör konsoluna gönderir."></p>
+    <p data-en="<b>Why skeletons.</b> Only 17 body points are used. No face, no identity, nothing stored. Every alert is a possible event for a person to check."
+       data-tr="<b>Neden iskelet.</b> Yalnızca 17 vücut noktası kullanılır. Yüz yok, kimlik yok, hiçbir şey saklanmaz. Her uyarı, bir insanın kontrol edeceği olası bir olaydır."></p>
+    <p data-en="<b>Try a fall safely.</b> Use a mattress or sofa, or just crouch and lie down quickly on a soft surface. Keep your whole body in the frame."
+       data-tr="<b>Düşmeyi güvenle dene.</b> Yatak ya da kanepe kullan veya yumuşak bir zeminde hızla çömelip uzan. Tüm vücudun kadrajda kalsın."></p>
+  </div>
+</main>
+<footer>
+  Sample video: UR Fall Detection Dataset, fall-01 (B. Kwolek &amp; M. Kępski, University of Rzeszów). Model: Ultralytics YOLO11n-pose (AGPL-3.0). Runtime: ONNX Runtime Web (MIT, Microsoft).
+</footer>
+<script type="module">
+  import * as ort from "./vendor/ort.wasm.min.mjs";
+  window.ort = ort;
+  const s = document.createElement("script");
+  s.src = "./demo.js";
+  document.body.appendChild(s);
+</script>
+</body>
+</html>
