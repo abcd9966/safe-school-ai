@@ -106,7 +106,7 @@ pip install -e .[vision]      # capture + pose
 pip install -e .[api]         # FastAPI + uvicorn + websockets
 pip install -e .[dashboard]   # Streamlit paneli
 pip install -e .[storage]     # SQLAlchemy
-pip install -e .[onnx]        # ONNX dışa aktarma (Edge AI hazırlığı)
+pip install -e .[onnx]        # ONNX dışa aktarma
 pip install -e .[full]        # tümü birden
 ```
 
@@ -809,9 +809,8 @@ python scripts/export_onnx.py --weights yolo11n-pose.pt
 ```
 
 Profil çıktısı `outputs/profile_report.md` (özet) ve `outputs/profile_report.txt`
-(ham `cProfile` dökümü) olarak yazılır. ONNX dışa aktarma Edge AI hazırlığıdır;
-`.onnx`/`.engine` ağırlıkları doğrudan `model.pose_weights` olarak verilebilir; Jetson
-Orin Nano TensorRT profili `CLAUDE.md` Bölüm 12'de açık iş olarak duruyor.
+(ham `cProfile` dökümü) olarak yazılır. `.onnx`/`.engine` ağırlıkları doğrudan
+`model.pose_weights` olarak verilebilir.
 
 ## Test ve lint
 

@@ -422,7 +422,6 @@ sonucu "sağlandı" diye raporlama.
 ### Sıradaki mühendislik işleri
 - Docker uçtan uca betiğini Docker kurulu bir makinede çalıştırmak (geliştirme makinesinde
   Docker yok; betik yazıldı, çalıştırılmadı)
-- Edge AI (Jetson Orin Nano) üzerinde ONNX/TensorRT profili
 - Çoklu kamerada toplu çıkarımın gerçek RTSP kameralarla verim ölçümü
 
 ### Veri veya eğitim bekleyenler
