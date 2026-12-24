@@ -30,7 +30,7 @@ dayanıklı bir sistem ile saha pilotu. Saha pilotu izinleri (Bölüm 10) alına
 | `IMMOBILE` | Düştükten sonra yerde hareketsiz kalma | `FALL` sonrası N saniye düşük keypoint hareketi | KRİTİK | Sentetik testler |
 | `FIGHT` | Kavga / itişme | Yakın 2+ kişi, yüksek bilek hızı, süreklilik + iskelet doğrulayıcısı | UYARI (uzarsa KRİTİK) | RWF-2000 val: R %71,0 / P %87,7 / yanlış alarm %10,0 (hedef R ≥ %75 değil) |
 | `CROWD` | Ani kalabalık toplanması | Bölgede kısa sürede kişi sayısı eşik üstü; zil saatlerinde eşik yükselir | BİLGİ / UYARI | Sentetik testler |
-| `WEAPON` | Silah / kesici alet | Bilek çevresi kırpıntısında özel dedektör (Bölüm 2.1) | KRİTİK | Kırpıntı düzeyi R %86,0 / FP %4,7; **kapalı** |
+| `WEAPON` | Silah / kesici alet | Bilek çevresi kırpıntısında özel dedektör (Bölüm 2.1) | KRİTİK | Kırpıntı düzeyi R %86,0 / FP %4,7 (iyimser, bkz. 2.1); görülmemiş gerçek CCTV'de saatte 142 yanlış alarm; **kapalı** |
 | `VEHICLE` | Okul saatinde bahçeye araç girişi | COCO car/truck/motorcycle/bus + poligon + saat çizelgesi | UYARI | Kod + testler; gerçek video bekliyor |
 | `CLIMB` | Duvar/çitten tırmanma | Çit hattı ince poligon; bilekler baş üstünde, ayak yükseliyor, süre eşiği | UYARI | Kod + testler; gerçek video bekliyor |
 | `PANIC` | Ani dağılma / koşuşma | Ortalama hızda ani artış + yönlerin ortak noktadan dışa açılması; zil saatinde eşik yükselir | UYARI | Kod + testler; gerçek video bekliyor |
@@ -99,8 +99,19 @@ bahçesi el-kırpıntısı yanlış alarmı @conf=0.50 ~%53). Model boyutunu bü
 @conf=0.50 **%53 → %5.0**'e düşürdü (yaklaşım doğrulandı). Tam Kaggle koşusu
 (26 epoch, `runs/weapon_crop_full/best.pt`) held-out 10.345 kırpıntıda eşik
 **0,36'da recall %86,0 / yanlış alarm %4,7** verdi: kırpıntı düzeyindeki hedef
-sağlandı. Olay düzeyindeki hedefler (aşağıdaki tablo) gerçek videoda
-ölçülene kadar modül `detectors.weapon.model_weights: null` (kapalı) kalır.
+sağlandı. **Uyarı:** bu bölme kaynak kare bazlıdır; aynı videonun (CCTV mock attack,
+eğitim videoları) art arda kareleri train ve val'e dağılmıştır (CCTV'nin 15 bölümünün 15'i
+iki tarafta da var). Bu sızıntı yüzünden kırpıntı sonucu iyimserdir; `cctv_guns` de artık
+held-out test olarak kullanılamaz.
+
+**Olay düzeyi yanlış alarm (2026-12-24, hedef tutmadı):**
+`scripts/evaluate_weapon_negative_videos.py` ile, eğitimde hiç kullanılmamış RWF-2000
+val NonFight (200 gerçek CCTV videosu, 16,4 dk) tam pipeline'dan geçirildi. Eşik 0,36'da
+39 WEAPON alarmı (videoların %16'sı), **saatte 142 yanlış alarm**; hedef kamera başına
+günde ≤ 1. Alarmların 38'i handgun; elle bakılan en yüksek skorlu örneklerde silah yok
+(asansör düğmesi, raf, elde telefon/kâğıt). Skor ≥ 0,6 olanlar bile saatte ~15.
+Olay düzeyi recall, eğitimde kullanılmamış silahlı video olmadığı için ölçülmedi.
+Modül `detectors.weapon.model_weights: null` (kapalı) kalır.
 
 ### Kamera konumu
 Bahçe kamerası tek başına yetersiz kalabilir. Silah tespiti için en verimli yer, kişilerin kameraya
