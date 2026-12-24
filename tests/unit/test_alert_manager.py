@@ -354,3 +354,69 @@ def test_restore_skips_tracked_closed_or_stale_events() -> None:
     ]
     assert manager.restore_active_events(events, now=100.0) == 0
     assert manager.restore_active_events([_open_event()], now=95.0 + COOLDOWN_S + 1) == 0
+
+
+# --- Kamera bazli birlestirme (alerts.merge_per_camera) ---------------------
+
+
+def _fight(track_ids: tuple[int, ...], camera_id: str = "bahce_1") -> EventCandidate:
+    return _candidate(event_type=EventType.FIGHT, track_ids=track_ids, camera_id=camera_id)
+
+
+def _run(manager: AlertManager, ticks: list[list[EventCandidate]], start: float = 0.0) -> list:
+    created = []
+    for i, cands in enumerate(ticks):
+        created.extend(manager.process(cands, now=start + i))
+    return created
+
+
+def test_merged_type_opens_one_event_for_concurrent_pairs() -> None:
+    manager = _make_manager(merge_per_camera=[EventType.FIGHT])
+    pairs = [_fight((1, 2)), _fight((2, 3)), _fight((3, 4))]
+    created = _run(manager, [pairs] * 6)
+    assert len(created) == 1
+    event = created[0]
+    # Tum ciftlerin kisileri tek olayda toplanir (oturum ici gecici ID'ler).
+    assert set(event.track_ids) == {1, 2, 3, 4}
+
+
+def test_merge_keeps_first_alarm_time() -> None:
+    """Birlestirme yalnizca ikinci ve sonraki onaylari etkiler: ilk uyari aninin
+    birlestirmesiz yoneticiyle ayni olmasi gerekir (FIGHT olcumu degismez)."""
+    ticks = [[_fight((1, 2))], [_fight((1, 2)), _fight((3, 4))], [_fight((1, 2)), _fight((3, 4))],
+             [_fight((3, 4))], [_fight((3, 4))]]
+    plain = _run(_make_manager(), ticks)
+    merged = _run(_make_manager(merge_per_camera=[EventType.FIGHT]), ticks)
+    assert merged[0].started_at == plain[0].started_at
+    assert len(plain) == 2
+    assert len(merged) == 1
+
+
+def test_merged_event_ends_only_when_all_candidates_stop() -> None:
+    manager = _make_manager(merge_per_camera=[EventType.FIGHT], cooldown_s=2.0)
+    _run(manager, [[_fight((1, 2)), _fight((3, 4))]] * 4)
+    # (1,2) durur, (3,4) devam eder: olay acik kalmali.
+    _run(manager, [[_fight((3, 4))]] * 4, start=4.0)
+    event = manager.get_event(1)
+    assert event is not None and event.ended_at is None
+    # Hepsi durunca olay biter; sonraki kavga yeni olay acar.
+    _run(manager, [[]] * 4, start=8.0)
+    assert event.ended_at is not None
+    created = _run(manager, [[_fight((7, 8))]] * 4, start=12.0)
+    assert len(created) == 1 and created[0].id != event.id
+
+
+def test_merge_is_per_camera_and_not_for_other_types() -> None:
+    manager = _make_manager(merge_per_camera=[EventType.FIGHT])
+    tick = [
+        _fight((1, 2), "bahce_1"),
+        _fight((1, 2), "koridor_1"),
+        _candidate(EventType.FALL, track_ids=(5,)),
+        _candidate(EventType.FALL, track_ids=(6,)),
+    ]
+    ticks = [tick] * 4
+    created = _run(manager, ticks)
+    fights = [e for e in created if e.event_type == EventType.FIGHT]
+    falls = [e for e in created if e.event_type == EventType.FALL]
+    assert {e.camera_id for e in fights} == {"bahce_1", "koridor_1"}
+    assert len(falls) == 2  # FALL birlestirilmez: her kisi ayri olay

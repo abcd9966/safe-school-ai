@@ -35,6 +35,52 @@ class ApiKeyRotatedOut(BaseModel):
     rotated_at: float
 
 
+class MeOut(BaseModel):
+    username: str
+    role: str
+
+
+class AuditEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user: str
+    action: str
+    timestamp: float
+    meta: dict = Field(default_factory=dict)
+
+
+class ModuleOut(BaseModel):
+    """Panelde gosterilen modul durumu (config'ten turetilir)."""
+
+    key: str
+    name: str
+    group: Literal["davranis", "nesne"]
+    state: Literal["on", "partial", "off"]
+    state_label: str
+    how: str
+    measured: str | None = None
+
+
+class SourceOut(BaseModel):
+    id: str
+    max_fps: float
+
+
+class SystemOut(BaseModel):
+    """`/system`: panelin ihtiyac duydugu yapilandirma ozeti (kisisel veri yok)."""
+
+    config_loaded: bool
+    stream_url: str | None
+    sources: list[SourceOut]
+    zone_count: int
+    confirm_k: int | None
+    confirm_n: int | None
+    cooldown_s: float | None
+    load_shedding_enabled: bool | None
+    sheddable: list[str]
+    modules: list[ModuleOut]
+
+
 class HealthOut(BaseModel):
     status: str = "ok"
 

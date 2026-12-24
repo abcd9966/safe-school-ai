@@ -90,6 +90,8 @@ class FightDetectorConfig(BaseModel):
     critical_duration_s: float = Field(default=5.0, gt=0)
     direction_cos_threshold: float = Field(default=0.3, ge=-1.0, le=1.0)
     overlap_iou_threshold: float = Field(default=0.1, ge=0.0, le=1.0)
+    # Gozlem araliklari hic kesismeyen iki track (bolunen tek kisi) eslestirilmez.
+    require_overlapping_tracks: bool = False
     verifier_weights: str | None = None
     verifier_threshold: float = Field(default=0.5, gt=0, le=1.0)
     # "rule": kural tabanli cift dedektoru (+ istege bagli dogrulayici).
@@ -117,6 +119,8 @@ class CrowdDetectorConfig(BaseModel):
     min_neighbors: int = Field(default=3, ge=1)
     bell_times: list[str] = Field(default_factory=list)
     bell_time_people_multiplier: float = Field(default=1.5, gt=1.0)
+    # En yakin gozlemi bundan eski olan track o an kalabaliga sayilmaz (biten track).
+    max_observation_gap_s: float = Field(default=0.5, gt=0)
 
 
 class IntrusionDetectorConfig(BaseModel):
@@ -261,6 +265,10 @@ class AlertsConfig(BaseModel):
     # Anahtarlar EventType degerleri (FALL, SMOKE_FIRE...). Tanimsiz turler
     # global confirm_k/confirm_n kuralini kullanir.
     per_type: dict[EventType, ConfirmRuleConfig] = Field(default_factory=dict)
+    # Bu turlerde ayni kamera+bolgedeki es zamanli adaylar (farkli kisi
+    # ciftleri/kumeleri) tek olayda birlesir: bir kavga = bir uyari. Onay
+    # (k-of-n) her aday icin ayri yapilir; ilk uyari zamani degismez.
+    merge_per_camera: list[EventType] = Field(default_factory=list)
 
     @field_validator("confirm_n")
     @classmethod

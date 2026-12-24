@@ -1,7 +1,7 @@
 # SAFE SCHOOL AI - pipeline + api + panel + yerel TLS vekili.
 #
 # Kullanim:
-#   docker compose up -d api dashboard proxy      # https://localhost (panel), /api (API)
+#   docker compose up -d api dashboard proxy      # https://localhost (konsol), /api, /panel
 #   docker compose --profile pipeline up -d       # + coklu kamera pipeline'i
 #   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 #                                                 # SQLite yerine PostgreSQL
@@ -29,6 +29,10 @@ services:
       ["uvicorn", "safeschool.api.main:app_factory", "--factory",
        "--host", "0.0.0.0", "--port", "8000", "--proxy-headers",
        "--forwarded-allow-ips", "*"]
+    environment:
+      <<: *app-env
+      # Konsol kamera yayinlarini Caddy uzerinden ayni kaynaktan alir (/stream/<kamera>).
+      SAFESCHOOL_STREAM_URL: /stream
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -42,7 +46,8 @@ services:
     <<: *app
     command:
       ["streamlit", "run", "dashboard/app.py",
-       "--server.address", "0.0.0.0", "--server.port", "8501"]
+       "--server.address", "0.0.0.0", "--server.port", "8501",
+       "--server.baseUrlPath", "panel"]
     ports:
       - "127.0.0.1:8501:8501"
     environment:
@@ -74,7 +79,8 @@ services:
     profiles: ["pipeline"]
     command:
       ["python", "scripts/run_pipeline.py", "--all-sources",
-       "--db", "/app/data/db/safeschool.db", "--config", "/app/configs/default.yaml"]
+       "--db", "/app/data/db/safeschool.db", "--config", "/app/configs/default.yaml",
+       "--stream-port", "8090"]
     depends_on:
       api:
         condition: service_healthy

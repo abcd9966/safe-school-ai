@@ -124,6 +124,9 @@ section.block.alt{background:var(--bg2)}
 .cta h2{max-width:760px;margin:0 auto}
 .cta p{color:var(--muted);margin:1.1rem auto 2.2rem;max-width:520px}
 .cta small{display:block;color:var(--faint);margin-top:1rem;font-size:.8rem}
+.cta video.demo{display:block;width:min(1100px,100%);margin:0 auto 2rem;border-radius:16px;border:1px solid var(--line);background:#000;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.navr{display:flex;align-items:center;gap:.9rem}.navr .lang{color:var(--muted);font-size:.85rem;font-weight:600;text-decoration:none;letter-spacing:.06em}.navr .lang:hover{color:var(--text)}
+footer .credits{flex-basis:100%;font-size:.72rem;opacity:.85}
 footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);display:flex;gap:1rem;justify-content:space-between;flex-wrap:wrap;color:var(--faint);font-size:.8rem;background:var(--bg)}
 
 /* 3D acilamazsa: metinler normal akista */
@@ -157,7 +160,7 @@ footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);disp
     <a href="#sonuclar">Sonuçlar</a>
     <a href="#ilkeler">İlkeler</a>
   </nav>
-  <a class="btn" href="#panel">Paneli aç</a>
+  <div class="navr"><a class="lang" href="en/" hreflang="en">EN</a><a class="btn" href="#demo">Demoyu izle</a></div>
 </header>
 
 <div class="dots" id="dots">
@@ -196,7 +199,7 @@ footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);disp
       <div class="copy">
         <div class="eyebrow">01 · Gizlilik</div>
         <h2>Yüzü değil, hareketi görür.</h2>
-        <p>Kameradaki her kişi 17 noktalı bir iskelete dönüşür. Yüz tanıma, isim ya da kişi takibi yoktur; kaydedilen görüntülerde baş bölgesi bulanıklaştırılır.</p>
+        <p>Kameradaki her kişi 17 noktalı bir iskelete dönüşür. Yüz tanıma, isim ya da kişiyi kameralar arasında takip etme yoktur; hiçbir tabloda kimlik bilgisi tutulmaz.</p>
         <div class="stat"><div><b id="kpCount">0</b><span>vücut noktası</span></div><div><b>0</b><span>yüz verisi</span></div></div>
       </div>
     </section>
@@ -299,17 +302,21 @@ footer{border-top:1px solid var(--line);padding:2rem clamp(1.2rem,6vw,6rem);disp
   </div>
 </section>
 
-<section class="cta" id="panel">
-  <div class="eyebrow" style="justify-content:center">Kontrol paneli</div>
-  <h2>Olay akışını, doğrulama ekranını ve ayarları canlı görün.</h2>
-  <p>Panel, sistemin çalıştığı bilgisayarda açılır. Uyarılar önem seviyesine göre sıralanır; silah uyarısında el bölgesi ve tam kare yan yana gösterilir.</p>
-  <a class="btn primary big" href="http://localhost:8501">Paneli aç →</a>
-  <small>Önce <code>streamlit run dashboard/app.py</code> ile paneli başlatın.</small>
+<section class="cta" id="demo">
+  <div class="eyebrow" style="justify-content:center">Demo</div>
+  <h2>Gerçek operatör konsolu, gerçek zamanlı analiz.</h2>
+  <p>Videodaki her uyarı, sistemin o anda tek bir dizüstü bilgisayarda ürettiği olaydır. Yüzler yalnızca bu video için pikselleştirildi.</p>
+  <video class="demo" controls preload="metadata" playsinline poster="media/poster.jpg">
+    <source src="media/safeschool-demo.mp4" type="video/mp4">
+  </video>
+  <div class="actions" style="justify-content:center"><a class="btn primary big" href="https://github.com/abcd9966/safe-school-ai">Kaynak kodu (GitHub) →</a></div>
+  <small>Açık kaynak, AGPL-3.0. Kurulum adımları depodaki README'de.</small>
 </section>
 
 <footer>
   <span>SAFE SCHOOL AI · TEKNO-SEL 2027, Serbest Proje (Lise)</span>
-  <span>Prototip: her uyarı bir "olası olay" bildirimidir, insan doğrulaması gerektirir.</span>
+  <span>Her uyarı bir "olası olay" bildirimidir, insan doğrulaması gerektirir.</span>
+  <span class="credits">Görseller: UR Fall Detection Dataset (Kwolek ve Kępski) · US Real-time Gun Detection in CCTV (Salazar González ve ark., CC BY-NC 4.0) · FASDD (CC BY 4.0) · Videoda ayrıca RWF-2000 ve OpenCV örnek videoları.</span>
 </footer>
 
 <script type="module">
@@ -534,7 +541,7 @@ function start3D(){
     x.fillStyle='#97a9b7';x.font='500 40px Segoe UI,Arial';x.fillText('Kontrol ediniz · Kamera: bahçe_1',70,280);
     if(thumb.complete&&thumb.naturalWidth){x.save();rr(x,70,330,560,420,24);x.clip();x.drawImage(thumb,70,330,560,420);x.restore();}
     else{x.fillStyle='#0d151c';rr(x,70,330,560,420,24);x.fill();}
-    x.fillStyle='#97a9b7';x.font='500 32px Segoe UI,Arial';x.fillText('Baş bölgesi bulanık kayıt',70,800);
+    x.fillStyle='#97a9b7';x.font='500 32px Segoe UI,Arial';x.fillText('Olay anının görüntüsü',70,800);
     x.fillStyle='#e9eff4';x.font='600 36px Segoe UI,Arial';
     ['Yerdeki kişiye ulaşın','Hareketsizse yardım çağırın','Durumu panelde işaretleyin'].forEach((t,i)=>{x.fillStyle='#37cabf';x.beginPath();x.arc(700,395+i*80,9,0,Math.PI*2);x.fill();x.fillStyle='#cfdbe3';x.fillText(t,730,407+i*80);});
     x.fillStyle='#ff6258';rr(x,690,640,330,96,20);x.fill();x.fillStyle='#2a0806';x.font='800 38px Segoe UI,Arial';x.fillText('Doğrulandı',762,702);

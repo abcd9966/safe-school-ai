@@ -12,11 +12,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from safeschool.api.rate_limit import TokenBucketLimiter, rate_limit_middleware
 from safeschool.api.routes import events as events_routes
 from safeschool.api.routes import health as health_routes
 from safeschool.api.routes import metrics as metrics_routes
+from safeschool.api.routes import system as system_routes
 from safeschool.api.routes import users as users_routes
 from safeschool.api.routes import ws as ws_routes
 from safeschool.config import ApiConfig, SafeSchoolConfig, StorageConfig, load_config
@@ -28,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG_PATH = "configs/default.yaml"
 _DEFAULT_OVERRIDES_PATH = "configs/overrides.yaml"
+# Operator konsolu: derleme gerektirmeyen statik tek sayfa uygulama.
+CONSOLE_DIR = Path(__file__).parent / "console"
 
 
 async def _maintenance_loop(repository: Repository, config: SafeSchoolConfig) -> None:
@@ -69,6 +74,7 @@ def create_app(db_path: str, config: SafeSchoolConfig | None = None) -> FastAPI:
     app.state.repository = Repository(create_session_factory(storage_config.db_url or db_path))
     app.state.storage_config = storage_config
     app.state.api_config = api_config
+    app.state.config = config
     if api_config.rate_limit_per_minute is not None:
         limiter = TokenBucketLimiter(api_config.rate_limit_per_minute, api_config.rate_limit_burst)
         app.middleware("http")(rate_limit_middleware(limiter))
@@ -78,6 +84,15 @@ def create_app(db_path: str, config: SafeSchoolConfig | None = None) -> FastAPI:
     app.include_router(events_routes.router)
     app.include_router(ws_routes.router)
     app.include_router(users_routes.router)
+    app.include_router(system_routes.router)
+    if CONSOLE_DIR.is_dir():
+        app.mount("/console", StaticFiles(directory=CONSOLE_DIR, html=True), name="console")
+
+        @app.get("/", include_in_schema=False)
+        def _root() -> RedirectResponse:
+            # Goreli yonlendirme: ters vekil arkasinda (/api/) da dogru calisir.
+            return RedirectResponse("console/")
+
     return app
 
 

@@ -36,8 +36,14 @@ class CrowdDetector(BaseDetector):
         min_neighbors: int = 3,
         bell_times: Sequence[str] = (),
         bell_time_people_multiplier: float = 1.5,
+        max_observation_gap_s: float = 0.5,
     ) -> None:
         self._min_people = min_people
+        # Bir track'in o anda "orada" sayilmasi icin en yakin gozlemin en fazla
+        # bu kadar uzakta olmasi gerekir. Kaybolan (biten) track'lerin son
+        # gozlemi tamponda kaldigi icin, bu sinir olmadan oturum icinde parcalanan
+        # takipler hayalet kisi olarak sayilir ve yanlis CROWD uretir.
+        self._max_observation_gap_s = max_observation_gap_s
         self._radius = radius
         self._rise_window_s = rise_window_s
         self._min_confidence = keypoint_conf_threshold
@@ -135,7 +141,7 @@ class CrowdDetector(BaseDetector):
         points: dict[int, Point] = {}
         heights: dict[int, float] = {}
         for track_id, history in tracks.items():
-            obs = self._closest_observation(history, at_time)
+            obs = self._closest_observation(history, at_time, self._max_observation_gap_s)
             if obs is None:
                 continue
             points[track_id] = foot_point(obs, self._min_confidence)
@@ -187,11 +193,15 @@ class CrowdDetector(BaseDetector):
 
     @staticmethod
     def _closest_observation(
-        history: TrackHistory, at_time: float
+        history: TrackHistory, at_time: float, max_gap_s: float
     ) -> PersonObservation | None:
         """`at_time`'a en yakin gozlemi dondurur; track o anda henuz
-        baslamamissa (ilk gozlem at_time'dan sonraysa) None doner."""
+        baslamamissa (ilk gozlem at_time'dan sonraysa) veya en yakin gozlem
+        `max_gap_s`den uzaksa (track bitmis/kaybolmus) None doner."""
         observations = history.observations
         if not observations or observations[0].timestamp > at_time + 1e-6:
             return None
-        return min(observations, key=lambda obs: abs(obs.timestamp - at_time))
+        closest = min(observations, key=lambda obs: abs(obs.timestamp - at_time))
+        if abs(closest.timestamp - at_time) > max_gap_s + 1e-6:
+            return None
+        return closest

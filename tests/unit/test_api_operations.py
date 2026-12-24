@@ -263,3 +263,57 @@ def test_orm_models_match_migrations(tmp_path: Path) -> None:
     with engine.connect() as connection:
         diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
     assert diff == []
+
+
+# --- Operator konsolu destek uclari ------------------------------------------
+
+
+def test_users_me_returns_role(client: TestClient) -> None:
+    assert client.get("/users/me").status_code == 401
+    res = client.get("/users/me", headers={"X-API-Key": OPERATOR_KEY})
+    assert res.status_code == 200
+    assert res.json() == {"username": "operator1", "role": "operator"}
+
+
+def test_event_audit_lists_actions_in_order(client: TestClient, app) -> None:  # noqa: ANN001
+    repo: Repository = app.state.repository
+    now = time.time()
+    event_id = repo.create_event(_event("k1", now), snapshot_path=None, created_at=now)
+    headers = {"X-API-Key": OPERATOR_KEY}
+    assert client.get(f"/events/{event_id}", headers=headers).status_code == 200
+    client.patch(f"/events/{event_id}/status", json={"status": "INCELENIYOR"}, headers=headers)
+    res = client.get(f"/events/{event_id}/audit", headers=headers)
+    assert res.status_code == 200
+    actions = [a["action"] for a in res.json()]
+    assert actions == ["goruntuleme", "durum_degisti:INCELENIYOR"]
+    assert all(a["user"] == "operator1" for a in res.json())
+    assert client.get("/events/999/audit", headers=headers).status_code == 404
+    assert client.get(f"/events/{event_id}/audit").status_code == 401
+
+
+def test_system_summary_reports_modules_without_personal_data(tmp_path: Path) -> None:
+    config = load_config("configs/default.yaml")
+    app = create_app(str(tmp_path / "s.db"), config=config)
+    app.state.repository.create_user("op", role="operator", api_key_hash=hash_api_key("k"))
+    with TestClient(app) as c:
+        body = c.get("/system", headers={"X-API-Key": "k"}).json()
+    assert body["config_loaded"] is True
+    assert [s["id"] for s in body["sources"]] == [s.id for s in config.sources]
+    modules = {m["key"]: m for m in body["modules"]}
+    # Olay duzeyi hedefleri olculmeden acilmayan moduller kapali gorunur.
+    assert modules["weapon"]["state"] == "off"
+    assert modules["smoke_fire"]["state"] == "off"
+    assert modules["fight"]["state"] == "on"
+    assert body["sheddable"] == ["VEHICLE", "UNATTENDED", "CROWD"]
+
+
+def test_console_is_served_and_root_redirects(client: TestClient) -> None:
+    res = client.get("/", follow_redirects=False)
+    assert res.status_code in (302, 307)
+    assert res.headers["location"] == "console/"
+    page = client.get("/console/")
+    assert page.status_code == 200
+    assert "Operatör Konsolu" in page.text
+    assert "Content-Security-Policy" in page.text
+    for asset in ("console.js", "console.css", "icon.svg"):
+        assert client.get(f"/console/{asset}").status_code == 200

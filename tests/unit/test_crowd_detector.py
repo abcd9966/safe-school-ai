@@ -46,8 +46,12 @@ def test_crowd_candidate_repeats_across_ticks_then_stops() -> None:
     anlik 'darbe' degil, yukselis pencereden cikana kadar her degerlendirmede
     tekrar uretilmeli."""
     sequences = crowd_sequence(n_people=8, fps=15.0, scattered_s=3.0, gather_s=1.0)
-    tracks = _tracks_from(sequences)
     end = max(obs_list[-1].timestamp for obs_list in sequences.values())
+    # Kalabalik dagilmadan durmaya devam eder: her kisi son konumunda gorulmeye devam eder.
+    for obs_list in sequences.values():
+        last = obs_list[-1]
+        obs_list.extend(replace(last, timestamp=end + k / 15.0) for k in range(1, 46))
+    tracks = _tracks_from(sequences)
 
     detector = CrowdDetector(
         min_people=MIN_PEOPLE,
@@ -225,3 +229,19 @@ def test_incremental_history_cache_tracks_rise_and_decay() -> None:
     # rise_window_s (1.0s) tamamen gectikten sonra surekli kalabalik durmalidir
     after_window = timestamps[-1] + 2.0
     assert detector.evaluate(full_tracks, camera_id="bahce_1", now=after_window) == []
+
+
+def test_ended_tracks_are_not_counted_as_present() -> None:
+    """Kaybolan track'in tampondaki son gozlemi 'hayalet kisi' sayilmaz."""
+    sequences = crowd_sequence(n_people=8, fps=15.0, scattered_s=3.0, gather_s=1.0)
+    end = max(obs_list[-1].timestamp for obs_list in sequences.values())
+    tracks = _tracks_from(sequences)
+    detector = CrowdDetector(
+        min_people=MIN_PEOPLE,
+        radius=RADIUS,
+        rise_window_s=RISE_WINDOW_S,
+        keypoint_conf_threshold=KEYPOINT_CONF_THRESHOLD,
+        max_observation_gap_s=0.5,
+    )
+    # Tum track'ler 'end' aninda bitti; 2 sn sonra kimse orada degil.
+    assert detector.evaluate(tracks, camera_id="bahce_1", now=end + 2.0) == []

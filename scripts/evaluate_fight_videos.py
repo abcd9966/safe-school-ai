@@ -117,6 +117,7 @@ def build_fight_detector(config: SafeSchoolConfig, overrides: dict[str, float]) 
         critical_duration_s=fc.critical_duration_s,
         direction_cos_threshold=fc.direction_cos_threshold,
         overlap_iou_threshold=fc.overlap_iou_threshold,
+        require_overlapping_tracks=fc.require_overlapping_tracks,
         verifier=None,  # dogrulayici asagida, ayar basina esikle uygulanir
     )
 

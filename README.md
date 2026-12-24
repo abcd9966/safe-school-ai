@@ -1,10 +1,78 @@
 # SAFE SCHOOL AI
 
+**Privacy-first early-warning system for school cameras.** It watches existing camera
+feeds on a local machine, spots falls, fights, intrusions and other safety events from
+body-pose skeletons (not faces), and alerts a human operator, who confirms every alert.
+
+- **Website:** https://safeschool-ai.vercel.app/en/ (Türkçe: https://safeschool-ai.vercel.app/)
+- **Demo video:** on the website (real operator console, recorded live)
+- **Documentation language:** this summary is in English; the detailed documentation
+  below and [`CLAUDE.md`](CLAUDE.md) (architecture and rules) are in Turkish.
+
+## What it does
+
+| Event | Signal | Measured result |
+|---|---|---|
+| Fall (`FALL`) + lying still afterwards (`IMMOBILE`) | torso angle, box shape, sudden hip drop | UR Fall demo video: precision 100% / recall 100% |
+| Restricted-zone entry (`INTRUSION`) | foot point inside a polygon + time schedule | demo: 100% |
+| Fight (`FIGHT`) | close people + fast wrists + duration, then a learned skeleton-sequence verifier | RWF-2000 held-out 400 videos: recall 71.0% / precision 87.7% / false alarms 10.0% (rules alone: 36%) |
+| Crowd, panic, climbing, vehicle, unattended bag | zone counts, motion, COCO objects | code + tests; real-video evaluation pending |
+| Weapon, smoke/fire | separate trained models | crop/image level only; **off by default** until event-level tests pass |
+
+Speed (end to end, 640×480, nano pose model): **12.1 FPS on a laptop CPU**, 49.8 FPS on an RTX 3050 laptop GPU.
+
+## Principles enforced in code (and tests)
+
+- **No identity:** no face recognition, no re-identification, no biometrics, no student
+  names. Track IDs live only in memory for one session.
+- **Human in the loop:** the system can never mark an event as confirmed. There is no
+  automatic emergency call; an emergency checklist appears only after an operator confirms.
+- **Neutral language:** alerts say "possible fall detected, please check", never "suspect" or "attacker".
+- **Fully local:** no cloud APIs, no CDNs; runs offline once model weights are downloaded.
+- **Audit log:** viewing, status changes and exports are recorded (who, when, what).
+
+## Architecture
+
+Camera → YOLO11-Pose + ByteTrack → per-track keypoint buffer → event detectors →
+temporal confirmation (k-of-n, cooldown, one alert per incident) → SQLite/PostgreSQL
+with a transactional outbox → FastAPI (REST + WebSocket) → operator console
+(vanilla JS, no build step, served by the API at `/console/`). One process runs many
+cameras with a shared model and batched inference; a watchdog restarts stuck cameras;
+under load only low-priority detectors are slowed down.
+
+## Quick start
+
+```bash
+python -m venv .venv && .venv\Scripts\activate          # Windows (source .venv/bin/activate on Linux/macOS)
+pip install -e .[full,dev]
+python scripts/fetch_demo_video.py --which fall          # public UR Fall sample -> data/samples/fall.mp4
+python scripts/create_user.py --db data/db/demo.db --username admin1 --api-key change-me --role admin
+python scripts/run_pipeline.py --source data/samples/fall.mp4 --config configs/demo.yaml --db data/db/demo.db --stream-port 8090
+SAFESCHOOL_DB=data/db/demo.db uvicorn safeschool.api.main:app_factory --factory   # PowerShell: $env:SAFESCHOOL_DB="data/db/demo.db"; uvicorn ...
+# open http://localhost:8000/console/ and sign in with the API key
+pytest                                                   # 497 tests
+```
+
+Docker: `docker compose up` (API, console, settings panel and Caddy with local TLS; the
+pipeline runs with `--profile pipeline`).
+
+## Data and licences
+
+No real student footage is used until the school pilot has the legally required
+permissions (KVKK notice, parental consent, ministry/school approval). Development uses
+public datasets (UR Fall, RWF-2000, FASDD, CCTV weapon sets; each licence checked) and
+synthetic skeleton sequences. Ultralytics YOLO is AGPL-3.0, so this project is released
+under **AGPL-3.0** (see [`LICENSE`](LICENSE)).
+
+---
+
+# SAFE SCHOOL AI — Türkçe belgeler
+
 Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erken uyarı sistemi
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
 > **Durum:** Faz 0–10 + Bölüm 12.1'in tamamı (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 409 birim testi geçiyor, ruff temiz.
+> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 497 test geçiyor, ruff temiz.
 > Silah ve duman/alev için **eğitilmiş modeller var** ama ikisi de
 > **varsayılan olarak kapalı**. WEAPON (`runs/weapon_crop_full/best.pt`) el
 > kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi;
@@ -94,12 +162,32 @@ görüntü canlı akar, olaylar aynı anda listede ve Olaylar sayfasında beliri
 - Yayın akışı ham değil işaretlidir; kaydedilen olay görüntüleri (snapshot) ayrı ve
   ham tutulur (CLAUDE.md Bölüm 3).
 
-### API ve panel
+### API ve operatör konsolu
 
 ```bash
 uvicorn safeschool.api.main:app_factory --factory --reload   # SAFESCHOOL_DB ortam değişkenini okur
-streamlit run dashboard/app.py
+# Operatör konsolu: http://localhost:8000/console/  (API ile birlikte gelir, kurulum gerekmez)
+streamlit run dashboard/app.py                               # bölge ve teneffüs ayarları paneli
 ```
+
+**Operatör konsolu** (`src/safeschool/api/console/`) API'nin sunduğu, derleme adımı
+ve dış kaynak (CDN, yazı tipi) gerektirmeyen tek sayfalık arayüzdür:
+
+- **Canlı:** kamera karoları (MJPEG, yalnızca iskelet ve olay vurgusu çizilir),
+  önem sırasına göre bekleyen uyarılar, outbox WebSocket'inden anlık bildirim ve
+  sesli uyarı. Aynı kamera ve türden gelen bildirimler tek kartta sayılır.
+- **Olaylar:** Yeni / İnceleniyor / Kapanan sekmeleri, filtreler, klavye kısayolları
+  (↑↓, İ, D, Y). Detayda olay görüntüsü, "Neden uyarı verildi?" (tetikleyen
+  ölçümler), işlem geçmişi (`GET /events/{id}/audit`) ve kaynak bilgisi. Doğrula ve
+  Yanlış alarm onay ister; acil durum kontrol listesi yalnızca `DOGRULANDI`
+  sonrasında görünür ve sistem kimseyi aramaz.
+- **Raporlar:** türe ve saate göre dağılım, inceleme sonuçları, çevrimdışı ölçümler.
+- **Sistem:** `/health/ready` gerekçeleri, kamera metrikleri, modül durumları
+  (`GET /system`), olay → panel iletim gecikmesi (`/metrics`).
+- **Ayarlar:** yayın adresi (`SAFESCHOOL_STREAM_URL` varsayılanı), ses, API anahtarı
+  döndürme, bölge/teneffüs için Streamlit paneline bağlantı.
+
+Konsolda API anahtarı yalnızca tarayıcı sekmesinin oturum belleğinde tutulur.
 
 API süreci arka planda `maintenance.interval_s` aralığında bakım yapar: önceki
 oturumlardan kalmış olsa bile `alerts.timeout_min`'i geçen YENİ olayları
@@ -134,10 +222,14 @@ repo.create_user("operator1", role="operator", api_key_hash=hash_api_key("gizli-
 python scripts/run_pipeline.py --all-sources --db data/db/events.db --stream-port 8090
 ```
 
-- **Panel:** Canlı sayfası `/runtime`'daki her kamera için bir karo (durum, gecikme,
+- **Konsol:** Canlı sayfası `/runtime`'daki her kamera için bir karo (durum, gecikme,
   canlı görüntü) ve outbox WebSocket'inden anlık uyarılar gösterir; bağlantı koparsa
   kaldığı `outbox_id`'den devam eder. Sistem sayfası `/health/ready`, kamera
   metrikleri, yük politikası ve olay → panel iletim gecikmesini (p50/p95) gösterir.
+  Gecikme, olay oluştuğunda hiçbir konsol açık değilse bekleme süresini de içerir.
+- **Tek olay, tek uyarı:** `alerts.merge_per_camera` (FIGHT, CROWD, PANIC, FALL, IMMOBILE) aynı kamera
+  ve bölgedeki eş zamanlı adayları tek olayda birleştirir: bir kavga kişi çifti başına ayrı
+  uyarı açmaz, düşerken takip numarası değişen kişi ikinci bir düşme uyarısı açmaz. RWF-2000 val sonucu değişmedi (R %71,0 / P %87,7 / yanlış alarm %10,0).
 - **Yük politikası:** kare işleme süresi bütçeyi aşarsa yalnızca VEHICLE, UNATTENDED,
   CROWD seyrekleşir (`load_shedding`); düşme, hareketsizlik, kavga, silah, duman/alev
   her karede çalışır.
@@ -177,7 +269,8 @@ bash scripts/e2e_docker.sh                     # uçtan uca duman testi
 ```
 
 Caddy `tls internal` ile internetsiz çalışır; API ve panel yalnızca 127.0.0.1'e
-açılır, dışarıya yalnızca 443 açıktır (`/api/*` → API, gerisi → panel).
+açılır, dışarıya yalnızca 443 açıktır: `/` → operatör konsolu (`/api/console/`),
+`/api/*` → API, `/stream/*` → pipeline MJPEG yayını, `/panel/*` → Streamlit ayar paneli.
 
 > Not: Docker dosyaları ve `scripts/e2e_docker.sh` geliştirme makinesinde Docker
 > olmadığı için çalıştırılmadı. Aynı akış Docker'sız olarak
@@ -777,9 +870,6 @@ kapalı kaynak dağıtıma geçmeden önce lisans yeniden değerlendirilmelidir.
   bir kamerada aynı anda birden çok ayrı yangın kaynağı olsa bile tüm tespitler
   aynı alarm anahtarı altında (bölge/track ayrımı olmadan) tek bir olay dizisi
   olarak ele alınır.
-- Panelin "Canlı" sayfası gerçek zamanlı video akışı göstermez; API→SQLite üzerinden
-  en güncel olayları okur. Gerçek kamera önizlemesi için `scripts/run_pipeline.py --show`
-  kullanılır.
 - `/ws/alerts` WebSocket'i push-tabanlı bir mesaj kuyruğu değil, SQLite'i ~1 saniye
   aralıkla yoklayan basit bir prototip çözümüdür.
 - ByteTrack kişi yeniden tanıma (re-ID) yapmaz: biri kareden birkaç saniyeden uzun

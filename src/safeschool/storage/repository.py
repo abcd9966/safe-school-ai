@@ -432,6 +432,17 @@ class Repository:
             session.refresh(record)
             return record.id
 
+    def list_audit_for_event(self, event_id: int, limit: int = 200) -> list[AuditLogRecord]:
+        """Bir olayin islem gecmisi (en eskiden yeniye)."""
+        with self._session_factory() as session:
+            return (
+                session.query(AuditLogRecord)
+                .filter(AuditLogRecord.event_id == event_id)
+                .order_by(AuditLogRecord.timestamp, AuditLogRecord.id)
+                .limit(limit)
+                .all()
+            )
+
     def create_user(self, username: str, role: str, api_key_hash: str) -> int:
         with self._session_factory() as session:
             record = UserRecord(username=username, role=role, api_key_hash=api_key_hash)

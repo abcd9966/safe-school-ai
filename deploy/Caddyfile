@@ -6,8 +6,10 @@
 # eklenir: docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .
 #
 # Yonlendirme:
-#   https://<host>/        -> Streamlit panel
-#   https://<host>/api/*   -> FastAPI (REST + /api/ws/alerts WebSocket)
+#   https://<host>/          -> operator konsolu (/api/console/)
+#   https://<host>/api/*     -> FastAPI (REST, /api/ws/alerts WebSocket, /api/console/)
+#   https://<host>/stream/*  -> pipeline MJPEG yayini (kamera basina /stream/<kamera>)
+#   https://<host>/panel/*   -> Streamlit (bolge ve teneffus ayarlari)
 {
 	admin off
 }
@@ -33,7 +35,16 @@
 		reverse_proxy api:8000
 	}
 
-	handle {
+	handle /stream/* {
+		reverse_proxy pipeline:8090
+	}
+
+	handle /panel/* {
 		reverse_proxy dashboard:8501
+	}
+
+	handle {
+		redir / /api/console/ 302
+		respond 404
 	}
 }

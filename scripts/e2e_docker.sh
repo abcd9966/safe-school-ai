@@ -47,7 +47,9 @@ headers=$(curl --silent --insecure -D - -o /dev/null "$BASE/api/health")
 grep -qi 'strict-transport-security' <<<"$headers"
 grep -qi 'x-content-type-options: nosniff' <<<"$headers"
 
-echo "[6/6] Panel"
-"${CURL[@]}" "$BASE/" | grep -qi 'streamlit'
+echo "[6/6] Operator konsolu ve ayar paneli"
+"${CURL[@]}" -L "$BASE/" | grep -q 'Operatör Konsolu'
+"${CURL[@]}" "$BASE/api/console/console.js" | grep -q 'ws/alerts'
+"${CURL[@]}" "$BASE/panel/" | grep -qi 'streamlit'
 
 echo "Uctan uca test BASARILI"

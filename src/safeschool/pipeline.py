@@ -135,6 +135,7 @@ def build_fight_detector(
         critical_duration_s=fight_cfg.critical_duration_s,
         direction_cos_threshold=fight_cfg.direction_cos_threshold,
         overlap_iou_threshold=fight_cfg.overlap_iou_threshold,
+        require_overlapping_tracks=fight_cfg.require_overlapping_tracks,
         verifier=fight_verifier,
         verifier_threshold=fight_cfg.verifier_threshold,
     )
@@ -196,6 +197,7 @@ def build_detectors(config: SafeSchoolConfig, camera_id: str) -> list[BaseDetect
             min_neighbors=config.detectors.crowd.min_neighbors,
             bell_times=crowd_bell_times,
             bell_time_people_multiplier=config.detectors.crowd.bell_time_people_multiplier,
+            max_observation_gap_s=config.detectors.crowd.max_observation_gap_s,
         ),
         build_fight_detector(config, fight_verifier),
         ClimbDetector(
@@ -233,6 +235,7 @@ def build_alert_manager(config: SafeSchoolConfig) -> AlertManager:
             )
             for event_type, rule in alerts.per_type.items()
         },
+        merge_per_camera=alerts.merge_per_camera,
     )
 
 

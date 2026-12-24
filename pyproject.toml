@@ -7,6 +7,7 @@ name = "safeschool"
 version = "0.1.0"
 description = "SAFE SCHOOL AI - okul bahcesi icin gizlilik odakli erken uyari sistemi prototipi"
 requires-python = ">=3.11"
+license = {text = "AGPL-3.0"}
 dependencies = [
     "pydantic>=2.0",
     "pyyaml>=6.0",
@@ -71,7 +72,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 # Alembic gecis sablonu (.py olmayan dosya, paketle dagitilmali).
-safeschool = ["storage/migrations/script.py.mako"]
+safeschool = ["storage/migrations/script.py.mako", "api/console/*"]
 
 [tool.ruff]
 line-length = 100

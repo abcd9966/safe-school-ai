@@ -43,8 +43,13 @@ class FightDetector(BaseDetector):
         overlap_iou_threshold: float = 0.1,
         verifier: PoseFightVerifierProtocol | None = None,
         verifier_threshold: float = 0.5,
+        require_overlapping_tracks: bool = False,
     ) -> None:
         self._proximity = proximity
+        # Iki track'in gozlem araliklari hic kesismiyorsa (biri bitip digeri
+        # basladiysa) bunlar ayni kisinin bolunmus takibidir (ornek: duserken ID
+        # degisimi); "yan yana iki kisi" sayilip sahte FIGHT uretmemeli.
+        self._require_overlapping_tracks = require_overlapping_tracks
         self._wrist_speed = wrist_speed
         self._min_duration_s = min_duration_s
         self._window_s = window_s
@@ -114,6 +119,10 @@ class FightDetector(BaseDetector):
         obs_b = [o for o in history_b.observations if o.timestamp >= window_start]
         if len(obs_a) < 2 or not obs_b:
             return 0.0
+        if self._require_overlapping_tracks and (
+            obs_a[-1].timestamp < obs_b[0].timestamp or obs_b[-1].timestamp < obs_a[0].timestamp
+        ):
+            return 0.0  # iki kisi hicbir anda birlikte gorulmedi
 
         total = 0.0
         for prev_a, curr_a in zip(obs_a, obs_a[1:], strict=False):

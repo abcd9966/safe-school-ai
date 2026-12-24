@@ -14,12 +14,18 @@ from safeschool.api.auth import (
     hash_api_key,
     require_admin,
 )
-from safeschool.api.schemas import ApiKeyRotatedOut, UserCreate, UserCreatedOut, UserOut
+from safeschool.api.schemas import ApiKeyRotatedOut, MeOut, UserCreate, UserCreatedOut, UserOut
 from safeschool.storage.repository import Repository
 
 router = APIRouter()
 
 _API_KEY_BYTES = 32
+
+
+@router.get("/users/me", response_model=MeOut)
+def who_am_i(user: AuthenticatedUser = Depends(get_current_user)) -> MeOut:
+    """Panel girisi: anahtarin gecerli oldugunu ve rolu dogrular."""
+    return MeOut(username=user.username, role=user.role)
 
 
 @router.get("/users", response_model=list[UserOut])

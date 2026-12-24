@@ -187,9 +187,10 @@ veritabanı (SQLite/WAL varsayılan, PostgreSQL seçeneği) üzerinden haberleş
 [FastAPI]  REST + /ws/alerts (outbox) + /health/ready + /runtime + /metrics + bakım görevi
             │                                  istek sınırı, API anahtarı döndürme
             ▼
-[Streamlit Paneli]  çoklu kamera, canlı uyarılar (WebSocket), doğrulama, sistem durumu
-            ▲
-[Caddy]  yerel TLS (tls internal), güvenlik başlıkları; /api/* → API, gerisi → panel
+[Operatör konsolu /console/]  API ile gelen statik arayüz: canlı kameralar, uyarı kuyruğu,
+            ▲                 olay inceleme, raporlar, sistem   (+ Streamlit: bölge/teneffüs ayarı)
+[Caddy]  yerel TLS (tls internal), güvenlik başlıkları; / → konsol, /api/* → API,
+         /stream/* → MJPEG, /panel/* → Streamlit
 ```
 
 ### Modüllerin sorumlulukları
@@ -221,7 +222,8 @@ veritabanı (SQLite/WAL varsayılan, PostgreSQL seçeneği) üzerinden haberleş
   config doğrulaması bunların listeye eklenmesini reddeder. Tekrar oynatmada (`realtime=False`)
   kapalıdır. Durum `runtime_status.load_shedding_active` ile panele ve `/health/ready`'ye gider.
 - **alerts:** Zamansal doğrulama (son `n` pencerenin en az `k`'sı, `alerts.per_type` ile türe
-  özel ve `min_duration_s`), cooldown, önem artışı, olay yaşam döngüsü (`last_seen_at`,
+  özel ve `min_duration_s`), `alerts.merge_per_camera` (FIGHT/CROWD/PANIC/FALL/IMMOBILE: aynı kamera+bölgede
+  eş zamanlı adaylar tek olay; ilk uyarı anı değişmez), cooldown, önem artışı, olay yaşam döngüsü (`last_seen_at`,
   `ended_at`) ve durum makinesi. Yeniden başlatmada açık olayların cooldown'u DB'den geri yüklenir.
 - **storage:** SQLAlchemy; SQLite (WAL, busy timeout) varsayılan, `storage.db_url` ile
   PostgreSQL. **Repository katmanı dışındaki kod doğrudan SQL yazmaz.** Şema Alembic ile
@@ -238,6 +240,10 @@ veritabanı (SQLite/WAL varsayılan, PostgreSQL seçeneği) üzerinden haberleş
     yerden devam; varsayılan olarak henüz kimseye ulaşmamış en eski bildirimden başlar.
     Mesaj = `EventOut` + `message_type` (`event.created` / `event.updated` /
     `event.status_changed`) + `outbox_id`.
+  - `GET /users/me`, `GET /system` (kaynaklar, modül durumları, uyarı kuralları),
+    `GET /events/{id}/audit` (olayın işlem geçmişi): operatör konsolu için.
+  - `/console/`: operatör konsolu (`api/console/`, vanilla JS/CSS, derleme ve CDN yok);
+    `/` buraya yönlenir. Anahtar yalnızca sekmenin `sessionStorage`'ında tutulur.
   - `GET /health` (canlılık), `GET /health/ready` (DB, kamera güncelliği, yazım hatası,
     iletilmemiş bildirim, yük politikası; yetki istemez), `GET /runtime` (kamera metrikleri).
   - `GET /metrics`: Prometheus metin formatı (kamera sayaçları, olay sayıları, bekleyen outbox,
@@ -246,7 +252,8 @@ veritabanı (SQLite/WAL varsayılan, PostgreSQL seçeneği) üzerinden haberleş
     döndürme; eski anahtar hemen geçersizleşir, audit'e yazılır.
   - İstek sınırı: istemci başına token bucket (`api.rate_limit_*`), aşımda 429 + `Retry-After`.
   - Arka plan bakım görevi: süresi dolan `YENI` olayları `ZAMAN_ASIMI` yapar, saklama temizliği.
-- **dashboard:** Streamlit. Çoklu kamera görünümü (`/runtime` + kamera başına MJPEG
+- **dashboard:** Streamlit; artık asıl operatör arayüzü `api/console/`'dur, Streamlit
+  bölge/teneffüs ayarları için kullanılır. Çoklu kamera görünümü (`/runtime` + kamera başına MJPEG
   `/stream/<kamera>`), outbox WebSocket'inden canlı uyarılar (`dashboard/live_ops.py`,
   koparsa `?after=` ile kaldığı yerden), olay listesi, doğrulama butonları, metrikler, sistem
   sayfası (`/health/ready`, kamera durumları, yük politikası, olay → panel gecikmesi), bölge ve
@@ -307,7 +314,8 @@ SI School Security/
 │   ├── alerts/                # models, manager
 │   ├── privacy/retention.py
 │   ├── storage/               # db, repository, event_writer, migrations/ (Alembic)
-│   └── api/                   # main, auth, schemas, mjpeg_stream, rate_limit, routes/
+│   └── api/                   # main, auth, schemas, mjpeg_stream, rate_limit, routes/,
+│                              # console/ (operatör konsolu: index.html, console.js/.css)
 ├── dashboard/                 # app.py, live_ops.py (WebSocket/metrics yardımcıları), theme.css
 ├── scripts/                   # run_pipeline, evaluate*, train_*, mine/split veri, benchmark,
 │                              # db_migrate, record_replay, e2e_docker.sh
@@ -404,6 +412,9 @@ sonucu "sağlandı" diye raporlama.
 - `/metrics` (Prometheus), bayat kamera bekçisi, olay → bildirim iletim gecikmesi ölçümü
 - Replay regresyon testleri (`data/replay/`: UR Fall demo, RWF kavga/normal, yaya videosu)
 - Panel: `/health/ready`, `/runtime`, `/metrics`, outbox WebSocket; çoklu kamera görünümü
+- Operatör konsolu (`/console/`, 2026-12-24): Streamlit yerine asıl operatör arayüzü;
+  kamera başına tek uyarı birleştirmesi (`alerts.merge_per_camera`); CROWD'da biten
+  track'lerin sayılması düzeltildi (`detectors.crowd.max_observation_gap_s`)
 - Ultralytics `quantize` geçişi (eski sürümlerde `half`'a geri düşer)
 - Caddy ile yerel TLS, istek sınırlama, API anahtarı döndürme; Docker uçtan uca betiği
   (`scripts/e2e_docker.sh`) ve Docker'sız uçtan uca testi (`tests/integration/`)
@@ -420,6 +431,10 @@ sonucu "sağlandı" diye raporlama.
   adayı RWF train kavga videolarının yalnızca %73,5'inde, val'de %82,5'inde oluşuyor ve
   doğrulayıcı alarm yalnızca kaldırabilir. Recall için poz kapsamı (iki kişinin birlikte
   görülmesi) ve aday üretimi iyileşmeli; okul ortamı verisi gerekir
+  (2026-12-24: kural adaylarının bir kısmı aynı anda görülmeyen gözlemlerin eşleşmesinden
+  geliyor; iki kişiyi aynı karede şart koşmak R'yi %50'ye, yalnızca ömrü kesişmeyen
+  track'leri dışlamak (`fight.require_overlapping_tracks`) %70,0'a düşürdü, yanlış alarmı
+  değiştirmedi; varsayılan kapalı)
 - WEAPON olay düzeyinde gerçek video testi (giriş kamerası)
 - SMOKE_FIRE zor negatif testi (buhar, toz, gün batımı, kırmızı nesneler)
 - CROWD, CLIMB, PANIC, VEHICLE, UNATTENDED için gerçek video değerlendirmesi

@@ -180,7 +180,7 @@ def _run_debug_overlay(args: argparse.Namespace) -> int:
     return 0
 
 
-_SEVERITY_BGR = {"BILGI": (255, 160, 60), "UYARI": (0, 180, 255), "KRITIK": (0, 0, 255)}
+_SEVERITY_BGR = {"BILGI": (255, 162, 90), "UYARI": (36, 165, 245), "KRITIK": (82, 90, 255)}
 
 
 def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
@@ -192,26 +192,56 @@ def _build_stream_observer(port: int):  # noqa: ANN202 - closure tipi acik degil
     return _make_stream_observer(broadcaster)
 
 
+_STREAM_SKELETON_BGR = (255, 198, 62)
+_STREAM_JOINT_BGR = (245, 245, 245)
+# Yeni olaya karisan kisilerin cercevesi panelde bu kadar sure vurgulanir.
+_STREAM_HIGHLIGHT_S = 4.0
+
+
+def _draw_stream_overlay(
+    image: np.ndarray, observations: list[PersonObservation], hot: dict[int, tuple[int, int, int]]
+) -> None:
+    """Panel yayini icin sade cizim: iskelet ve olaya karisan kisinin cercevesi.
+
+    Kimlik numarasi, FPS ve metin cizilmez; olay metni panelde gosterilir.
+    """
+    for obs in observations:
+        points = obs.keypoints
+        color = hot.get(obs.track_id) if obs.track_id is not None else None
+        line_color = color or _STREAM_SKELETON_BGR
+        for i, j in SKELETON_EDGES:
+            if points[i].confidence < _KEYPOINT_CONF_THRESHOLD:
+                continue
+            if points[j].confidence < _KEYPOINT_CONF_THRESHOLD:
+                continue
+            p1 = (int(points[i].x), int(points[i].y))
+            p2 = (int(points[j].x), int(points[j].y))
+            cv2.line(image, p1, p2, line_color, 2, cv2.LINE_AA)
+        for kp in points:
+            if kp.confidence < _KEYPOINT_CONF_THRESHOLD:
+                continue
+            cv2.circle(image, (int(kp.x), int(kp.y)), 3, _STREAM_JOINT_BGR, -1, cv2.LINE_AA)
+        if color is not None:
+            x1, y1, x2, y2 = (int(v) for v in (obs.bbox.x1, obs.bbox.y1, obs.bbox.x2, obs.bbox.y2))
+            cv2.rectangle(image, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+
+
 def _make_stream_observer(broadcaster):  # noqa: ANN001, ANN202 - closure tipi acik degil
-    """Kareyi KOPYALAYIP isaretler (ham frame.image degismez); iskelet/bbox cizer
-    ve o karede yeni olay varsa belirgin bir uyari bandi ekler."""
-    timing = {"last": None, "fps": 0.0}
+    """Kareyi KOPYALAYIP isaretler (ham frame.image degismez); iskelet cizer ve
+    yeni olaya karisan kisileri birkac saniye olay rengiyle vurgular."""
+    highlights: dict[int, tuple[tuple[int, int, int], float]] = {}
 
     def observer(frame, observations, new_events) -> None:  # noqa: ANN001
         now = time.monotonic()
-        if timing["last"] is not None and now > timing["last"]:
-            inst = 1.0 / (now - timing["last"])
-            timing["fps"] = inst if timing["fps"] == 0.0 else 0.9 * timing["fps"] + 0.1 * inst
-        timing["last"] = now
-        canvas = frame.image.copy()
-        _draw_overlay(canvas, observations, fps=timing["fps"])
-        for i, event in enumerate(new_events):
+        for event in new_events:
             color = _SEVERITY_BGR.get(event.severity.value, (0, 0, 255))
-            text = f"OLAY: {event.event_type.value} ({event.severity.value})"
-            y = 60 + i * 34
-            cv2.rectangle(canvas, (8, y - 24), (8 + 14 * len(text), y + 8), (0, 0, 0), -1)
-            cv2.putText(canvas, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
-        ok, buffer = cv2.imencode(".jpg", canvas)
+            for track_id in event.track_ids:
+                highlights[track_id] = (color, now + _STREAM_HIGHLIGHT_S)
+        for track_id in [t for t, (_c, until) in highlights.items() if until < now]:
+            del highlights[track_id]
+        canvas = frame.image.copy()
+        _draw_stream_overlay(canvas, observations, {t: c for t, (c, _u) in highlights.items()})
+        ok, buffer = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         if ok:
             broadcaster.update(buffer.tobytes())
 

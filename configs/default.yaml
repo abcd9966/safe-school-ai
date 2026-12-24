@@ -58,6 +58,11 @@ detectors:
     critical_duration_s: 5.0
     direction_cos_threshold: 0.3
     overlap_iou_threshold: 0.1
+    # true: gozlem araliklari hic kesismeyen iki track (bolunen tek kisi) eslesmez.
+    # 2026-12-24 RWF val: R %71.0 -> %70.0, yanlis alarm %10.0 -> %10.0 (degismedi);
+    # recall hedefin altinda oldugu icin kapali. Tek kisinin ID bolunmesinden
+    # dogan sahte FIGHT'i onler; okul verisiyle yeniden degerlendirilecek.
+    require_overlapping_tracks: false
     # Agirlik dosyasi git'e girmez; yoksa sistem uyari verip yalnizca kuralla calisir.
     verifier_weights: runs/fight_pose_v2/best.pt
     verifier_threshold: 0.96
@@ -71,6 +76,8 @@ detectors:
     min_neighbors: 3
     bell_times: []
     bell_time_people_multiplier: 1.5
+    # Biten/kaybolan track'in son gozlemi bu sureden eskiyse kalabaliga sayilmaz.
+    max_observation_gap_s: 0.5
   intrusion:
     min_dwell_s: 2.0
     max_gap_s: 0.3
@@ -150,6 +157,10 @@ alerts:
   # SMOKE_FIRE: CLAUDE.md 12.1 "birkac saniyelik sureklilik" ister.
   per_type:
     SMOKE_FIRE: {confirm_k: 3, confirm_n: 5, min_duration_s: 2.0}
+  # Ayni kamera+bolgede es zamanli adaylar tek olayda birlesir (bir kavga = bir
+  # uyari; kisi ciftleri ayri uyari acmaz; duserken takip ID'si degisen kisi
+  # ikinci FALL acmaz). Onay her aday icin ayri yapilir; ilk uyari ani degismez.
+  merge_per_camera: [FIGHT, CROWD, PANIC, FALL, IMMOBILE]
 
 privacy:
   save_clips: false

@@ -231,3 +231,38 @@ def test_verifier_approves_candidate_and_records_probability() -> None:
     assert len(candidates) == 1
     assert candidates[0].score == 0.85
     assert candidates[0].details["verifier_prob"] == 0.85
+
+
+def test_split_track_of_one_person_is_not_a_pair_when_overlap_required() -> None:
+    """Bir kisinin takibi bolunurse (A biter, hemen B baslar) iki parca yan yana
+    iki kisi gibi gorunur; `require_overlapping_tracks` bunu eslestirmez."""
+    sequences = fight_sequence(fps=15.0, duration_s=2.0)
+    (id_a, obs_a), (id_b, obs_b) = list(sequences.items())[:2]
+    cut = obs_a[len(obs_a) // 2].timestamp
+    first = TrackHistory(track_id=id_a)
+    first.observations.extend(o for o in obs_a if o.timestamp <= cut)
+    second = TrackHistory(track_id=id_b)
+    second.observations.extend(o for o in obs_b if o.timestamp > cut)
+    tracks = {id_a: first, id_b: second}
+    now = obs_b[-1].timestamp
+
+    strict = FightDetector(
+        proximity=PROXIMITY,
+        wrist_speed=WRIST_SPEED,
+        min_duration_s=0.5,
+        window_s=WINDOW_S,
+        keypoint_conf_threshold=KEYPOINT_CONF_THRESHOLD,
+        require_overlapping_tracks=True,
+    )
+    assert strict.evaluate(tracks, camera_id="bahce_1", now=now) == []
+    lenient = FightDetector(
+        proximity=PROXIMITY,
+        wrist_speed=WRIST_SPEED,
+        min_duration_s=0.5,
+        window_s=WINDOW_S,
+        keypoint_conf_threshold=KEYPOINT_CONF_THRESHOLD,
+    )
+    assert lenient.evaluate(tracks, camera_id="bahce_1", now=now)  # varsayilan: eslesir
+    # Gercek cift (araliklar kesisir) yine yakalanir.
+    full = _tracks_from(sequences)
+    assert strict.evaluate(full, camera_id="bahce_1", now=now)

@@ -40,6 +40,7 @@ _VALID_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
 }
 
 Key = tuple[str, EventType, str | None, frozenset[int]]
+GroupKey = tuple[str, EventType, str | None]
 
 
 def is_valid_transition(current: EventStatus, new_status: EventStatus) -> bool:
@@ -69,6 +70,10 @@ def _candidate_key(candidate: EventCandidate) -> Key:
         candidate.zone_name,
         frozenset(candidate.track_ids),
     )
+
+
+def _group_key(candidate: EventCandidate) -> GroupKey:
+    return (candidate.camera_id, candidate.event_type, candidate.zone_name)
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,7 @@ class AlertManager:
         cooldown_s: float,
         timeout_min: float,
         per_type: Mapping[EventType, ConfirmRule] | None = None,
+        merge_per_camera: Sequence[EventType] = (),
     ) -> None:
         self._default_rule = ConfirmRule(confirm_k=confirm_k, confirm_n=confirm_n)
         if cooldown_s < 0:
@@ -116,6 +122,10 @@ class AlertManager:
             raise ValueError("timeout_min sifirdan buyuk olmalidir")
 
         self._per_type: dict[EventType, ConfirmRule] = dict(per_type or {})
+        # Bu turlerde ayni kamera+tur+bolgedeki onaylanan adaylar acik olan
+        # ortak olaya baglanir (bkz. _attach_to_group).
+        self._merge_types: frozenset[EventType] = frozenset(merge_per_camera)
+        self._group_events: dict[GroupKey, Event] = {}
         self._cooldown_s = cooldown_s
         self._timeout_s = timeout_min * 60.0
         self._states: dict[Key, _TrackingState] = {}
@@ -155,21 +165,44 @@ class AlertManager:
         for key, candidate in by_key.items():
             state = self._states[key]
             if state.event is not None:
-                state.event.last_seen_at = now
-                state.event.score = candidate.score
-                state.event.details = candidate.details
-                if _SEVERITY_RANK[candidate.severity] > _SEVERITY_RANK[state.event.severity]:
-                    state.event.severity = candidate.severity
-                self._mark_dirty(state.event)
+                self._refresh_event(state.event, candidate, now)
                 continue
             if self._is_confirmed(state, candidate.event_type, now):
+                shared = self._open_group_event(candidate)
+                if shared is not None:
+                    state.event = shared
+                    self._refresh_event(shared, candidate, now)
+                    continue
                 event = self._create_event(candidate, now)
                 state.event = event
+                if candidate.event_type in self._merge_types:
+                    self._group_events[_group_key(candidate)] = event
                 new_events.append(event)
                 self._mark_dirty(event)
 
         self._prune_stale(now)
         return new_events
+
+    def _refresh_event(self, event: Event, candidate: EventCandidate, now: float) -> None:
+        event.last_seen_at = now
+        event.score = candidate.score
+        event.details = candidate.details
+        if _SEVERITY_RANK[candidate.severity] > _SEVERITY_RANK[event.severity]:
+            event.severity = candidate.severity
+        if candidate.event_type in self._merge_types:
+            merged = set(event.track_ids) | set(candidate.track_ids)
+            if len(merged) != len(event.track_ids):
+                event.track_ids = tuple(sorted(merged))
+        self._mark_dirty(event)
+
+    def _open_group_event(self, candidate: EventCandidate) -> Event | None:
+        """Birlestirilen turlerde ayni kamera+bolgedeki hala acik olayi dondurur."""
+        if candidate.event_type not in self._merge_types:
+            return None
+        event = self._group_events.get(_group_key(candidate))
+        if event is None or event.ended_at is not None:
+            return None
+        return event
 
     def drain_persistence_updates(self) -> list[Event]:
         """Kalici depoya yazilmasi gereken olaylari dondurup listeyi bosaltir.
@@ -255,13 +288,29 @@ class AlertManager:
             if state.last_candidate_at is not None
             and (now - state.last_candidate_at) > self._cooldown_s
         ]
+        ended: dict[int, tuple[Event, float | None]] = {}
         for key in stale:
             state = self._states.pop(key)
             if state.event is not None and state.event.ended_at is None:
-                # Olayin son goruldugu an, cooldown'un bittigi an degil son
-                # aday zamanidir. Bu, raporlarda gercek olay suresini korur.
-                state.event.ended_at = state.last_candidate_at
-                self._mark_dirty(state.event)
+                prev = ended.get(state.event.id)
+                last = state.last_candidate_at
+                if prev is not None and prev[1] is not None and last is not None:
+                    last = max(prev[1], last)
+                ended[state.event.id] = (state.event, last)
+        if not ended:
+            return
+        # Birlestirilmis olaya bagli baska aktif aday varsa olay surer.
+        still_referenced = {s.event.id for s in self._states.values() if s.event is not None}
+        for event_id, (event, last) in ended.items():
+            if event_id in still_referenced:
+                continue
+            # Olayin son goruldugu an, cooldown'un bittigi an degil son
+            # aday zamanidir. Bu, raporlarda gercek olay suresini korur.
+            event.ended_at = last
+            self._mark_dirty(event)
+            group = (event.camera_id, event.event_type, event.zone_name)
+            if self._group_events.get(group) is event:
+                del self._group_events[group]
 
     def check_timeouts(self, now: float) -> list[Event]:
         """`timeout_min` icinde kimse bakmayan YENI olaylari ZAMAN_ASIMI'na
