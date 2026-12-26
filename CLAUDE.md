@@ -30,7 +30,7 @@ dayanıklı bir sistem ile saha pilotu. Saha pilotu izinleri (Bölüm 10) alına
 | `IMMOBILE` | Düştükten sonra yerde hareketsiz kalma | `FALL` sonrası N saniye düşük keypoint hareketi | KRİTİK | Sentetik testler |
 | `FIGHT` | Kavga / itişme | Yakın 2+ kişi, yüksek bilek hızı, süreklilik + iskelet doğrulayıcısı | UYARI (uzarsa KRİTİK) | RWF-2000 val: R %71,0 / P %87,7 / yanlış alarm %10,0 (hedef R ≥ %75 değil) |
 | `CROWD` | Ani kalabalık toplanması | Bölgede kısa sürede kişi sayısı eşik üstü; zil saatlerinde eşik yükselir | BİLGİ / UYARI | Sentetik testler |
-| `WEAPON` | Silah / kesici alet | Bilek çevresi kırpıntısında özel dedektör (Bölüm 2.1) | KRİTİK | Kırpıntı düzeyi R %86,0 / FP %4,7 (iyimser, bkz. 2.1); görülmemiş gerçek CCTV'de saatte 142 yanlış alarm; **kapalı** |
+| `WEAPON` | Silah / kesici alet | Bilek çevresi kırpıntısında özel dedektör (Bölüm 2.1) | KRİTİK | v4 (2026-12-26): 5 okul kamerasının eğitimde kullanılmamış 125 dk'lık görüntüsünde 0, lobi tezgâhında saatte 12 yanlış alarm; holdout recall 13/13 (iyimser); eski model saatte 142 (bkz. 2.1); **kapalı** |
 | `VEHICLE` | Okul saatinde bahçeye araç girişi | COCO car/truck/motorcycle/bus + poligon + saat çizelgesi | UYARI | Kod + testler; gerçek video bekliyor |
 | `CLIMB` | Duvar/çitten tırmanma | Çit hattı ince poligon; bilekler baş üstünde, ayak yükseliyor, süre eşiği | UYARI | Kod + testler; gerçek video bekliyor |
 | `PANIC` | Ani dağılma / koşuşma | Ortalama hızda ani artış + yönlerin ortak noktadan dışa açılması; zil saatinde eşik yükselir | UYARI | Kod + testler; gerçek video bekliyor |
@@ -113,10 +113,51 @@ günde ≤ 1. Alarmların 38'i handgun; elle bakılan en yüksek skorlu örnekle
 Olay düzeyi recall, eğitimde kullanılmamış silahlı video olmadığı için ölçülmedi.
 Modül `detectors.weapon.model_weights: null` (kapalı) kalır.
 
+**Yanlış alarmı azaltmak için yeniden eğitim (2026-12-25/26, v2 → v4):**
+- *Neden:* eğitim kırpıntıları 88–362 px iken RWF yanlış alarm kırpıntıları 20–256 px
+  (ortanca ~52) idi: model küçük, bulanık el görüntülerini büyütülmüş hâlde hiç görmemişti.
+- *Veri:* silahsız videolardan zor negatif madenciliği (`scripts/mine_video_hard_negatives.py`:
+  RWF train NonFight + MEVA okul kameraları, CC BY 4.0); kırpıntıların düşük çözünürlüklü
+  kopyaları; **video bazlı** sızıntısız bölme (`split_handcrop_dataset.py`, 6 mock-attack
+  segmenti holdout: `configs/weapon_holdout_segments.txt`). RWF Fight'tan gelen zor
+  kırpıntılar çıkarıldı (bazı kavga/soygun kliplerinde gerçek silah var). v4'e ayrıca MEVA
+  lobi kamerasının 20 klibinden (test kliplerinden farklı günler) 3.160 kırpıntı eklendi.
+- *Kapı:* `detectors.weapon.min_crop_px: 64`. Silahlı olay kırpıntıları ≥ 82 px idi,
+  yanlış alarmların yarısı 20–56 px kırpıntılardan geliyordu.
+- *Eğitim:* `scripts/train_weapon_crops.py`, imgsz 320 ince ayar, 5'er epoch
+  (`runs/weapon_crop_v2_e5_best.pt` → `v3_best.pt` → `v4_e5.pt`). Eşik 0,6, k-of-n 3/5.
+
+Sonuçlar (eşik 0,6; holdout recall = eğitimle aynı site/kameralardan 6 mock-attack
+segmenti, **iyimser**):
+
+| Test | Eski (`weapon_crop_full`) | v2 | v3 | v4 |
+|---|---|---|---|---|
+| Holdout silahlı olay recall | ölçülmedi | 13/13 | 13/13 | 13/13 (ortanca gecikme 1,45 sn) |
+| RWF train dev (160 video, 13,1 dk) | 19 alarm @0,36 | 0 | 0 | 2 (biri polis belindeki kılıf bölgesi) |
+| RWF val NonFight (200 video, 16,4 dk) | 142/saat @0,36 | 11/saat | – | 11/saat (aynı 3 alarm: otobüs tutamağı, telefon, omuzda kutu) |
+| MEVA test1 (5 kamera, 25 klip, 113,8 dk) | – | 12 alarm | – | – |
+| MEVA test2 (aynı 5 kamera, başka günler, 25 klip, 125 dk) | – | 7 (yalnız G300+G421, 10 klip) | 6 | **0** |
+| MEVA lobi testi (12 klip, 60 dk, ayrı günler) | – | – | 37 | 12 |
+
+Lobi testindeki yanlış alarmların neredeyse hepsi kahve/atıştırmalık tezgâhında
+(kasiyerin elleri, kart okuyucu, cüzdan); kırpıntılar 122–360 px olduğu için `min_crop_px`
+işe yaramaz. Okul kantini kamerasında aynı sorun beklenir. Hedef (≤ 1 / kamera-gün)
+tutmadığı için modül **kapalı kalır**. RWF val v2'de, test2 v3'te bir kez kullanıldı; v4
+sonuçları bu setlere ikinci bakıştır (v4 bu setlere göre ayarlanmadı; v4'ün eşiği ve
+verisi dev seti ve lobi madencilik klipleriyle belirlendi). 2 saatlik video ≤ 1/kamera-gün'ü kanıtlamaya yetmez; en az 3 kamera-günlük
+gerçek okul kaydı (izinlerden sonra) gerekir.
+
 ### Kamera konumu
 Bahçe kamerası tek başına yetersiz kalabilir. Silah tespiti için en verimli yer, kişilerin kameraya
 yakın geçtiği **giriş kapıları ve turnikelerdir**. Modül kamera bazında açılıp kapatılır
 (`detectors.weapon.enabled_cameras`).
+
+**Kapsam (kullanıcı kararı, 2026-12-26):** WEAPON yalnızca giriş kameralarında açılacak; lobi,
+kantin, sınıf kameralarında açılmaz. Olay düzeyi hedefler bu yüzden **giriş kamerası kaydında**
+ölçülür. Lobi tezgâhı sonucu (v4: saatte 12) hedef dışı ortam olarak ayrıca raporlanır, gizlenmez.
+Uyarı: giriş kamerası da elde telefon, kart, şemsiye, çanta taşıyan ve kameraya yakın geçen
+insanlar görür; lobi tezgâhındaki sorun buraya da taşınabilir. Elimizde gerçek okul girişi kaydı
+yok: hem zor negatif hem replika ile recall testi için giriş kamerası çekimi gerekir.
 
 ### Alarm kuralları
 - Önem her zaman `KRITIK`'tir ve uyarı **anında** yetkili güvenlik personeline gider.
@@ -445,7 +486,9 @@ sonucu "sağlandı" diye raporlama.
   geliyor; iki kişiyi aynı karede şart koşmak R'yi %50'ye, yalnızca ömrü kesişmeyen
   track'leri dışlamak (`fight.require_overlapping_tracks`) %70,0'a düşürdü, yanlış alarmı
   değiştirmedi; varsayılan kapalı)
-- WEAPON olay düzeyinde gerçek video testi (giriş kamerası)
+- WEAPON olay düzeyinde gerçek video testi (giriş kamerası); v4 lobi/kantin tezgâhında
+  saatte 12 yanlış alarm veriyor. Seçenekler: kamera bazlı yok sayma bölgesi, kendi
+  çekimlerimizden zor negatif, ≥ 3 kamera-günlük test kaydı
 - SMOKE_FIRE zor negatif testi (buhar, toz, gün batımı, kırmızı nesneler)
 - CROWD, CLIMB, PANIC, VEHICLE, UNATTENDED için gerçek video değerlendirmesi
 - Saha pilotu (KVKK aydınlatma metni, veli onamı, MEB/okul izni)

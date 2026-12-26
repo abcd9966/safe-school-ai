@@ -38,10 +38,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import random
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
+
+try:  # `python scripts/...` ile calisirken scripts/ sys.path'tedir; testlerde paket
+    from split_handcrop_dataset import video_group_key
+except ImportError:  # pragma: no cover
+    from scripts.split_handcrop_dataset import video_group_key
 
 from safeschool.vision.hand_crops import HandCrop, extract_hand_crops
 from safeschool.vision.pose_detector import PoseDetector
@@ -171,10 +177,22 @@ def _iter_images(image_dir: Path) -> list[Path]:
     )
 
 
-def _crop_out_name(image_path: Path, crop: HandCrop) -> str:
-    """Kirpinti icin benzersiz, kaynagi izlenebilir bir dosya adi."""
-    digest = hashlib.md5(f"{image_path}|{crop.side}|{crop.x1},{crop.y1}".encode()).hexdigest()[:10]
-    return f"{image_path.stem}_{crop.side}_{digest}"
+def _crop_out_name(image_path: Path, crop: HandCrop, tag: str = "") -> str:
+    """Kirpinti icin benzersiz, kaynagi izlenebilir bir dosya adi. `tag`
+    (or. `_ds480`) kucultulmus kopyalari ayirir; split ayni gruba koyar."""
+    digest = hashlib.md5(
+        f"{image_path}|{tag}|{crop.side}|{crop.x1},{crop.y1}".encode()
+    ).hexdigest()[:10]
+    return f"{image_path.stem}{tag}_{crop.side}_{digest}"
+
+
+def downscale_to_long_side(frame, long_side: int):  # type: ignore[no-untyped-def]
+    """Kareyi uzun kenari `long_side` olacak sekilde kucultur (dusuk
+    cozunurluklu CCTV benzetimi). GT kutulari normalize oldugu icin degismez."""
+    h, w = frame.shape[:2]
+    scale = long_side / max(h, w)
+    return cv2.resize(frame, (max(int(w * scale), 1), max(int(h * scale), 1)),
+                      interpolation=cv2.INTER_AREA)
 
 
 def process_source(
@@ -192,6 +210,10 @@ def process_source(
 ) -> None:
     image_dir = resolve_image_dir(root, split)
     images = _iter_images(image_dir)
+    if args.exclude_keys:
+        before = len(images)
+        images = [p for p in images if video_group_key(p.stem) not in args.exclude_keys]
+        print(f"  holdout: {before - len(images)} goruntu atlandi")
     tag = f"{root}" + (f":{split}" if split else "")
     print(f"[{tag}] {len(images)} goruntu ({'silahli' if has_weapons else 'negatif'})")
 
@@ -206,6 +228,14 @@ def process_source(
         if frame is None:
             processed_fp.write(key + "\n")
             continue
+        tag = ""
+        if args.downscale_long_side:
+            target = args.rng.choice(args.downscale_long_side)
+            if max(frame.shape[:2]) <= target * 1.25:
+                processed_fp.write(key + "\n")
+                continue  # zaten kucuk: kucuk-kopya domenine katkisi yok
+            frame = downscale_to_long_side(frame, target)
+            tag = f"_ds{target}"
         fh, fw = frame.shape[:2]
         stats.images_seen += 1
         done_this += 1
@@ -230,7 +260,7 @@ def process_source(
                     if mapped is not None:
                         labels.append(mapped)
 
-                name = _crop_out_name(image_path, crop)
+                name = _crop_out_name(image_path, crop, tag)
                 img_out = out_images / f"{name}.jpg"
                 lbl_out = out_labels / f"{name}.txt"
                 cv2.imwrite(str(img_out), crop.image)
@@ -297,11 +327,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Her kaynaktan en fazla N goruntu isle (deneme/kalibrasyon icin)",
     )
+    parser.add_argument(
+        "--downscale-long-side",
+        type=int,
+        action="append",
+        default=[],
+        help="Her goruntuyu bu uzun kenar degerlerinden rastgele birine kucultup madencilik "
+        "yap (dusuk cozunurluklu CCTV kopyasi). Birden cok verilebilir.",
+    )
+    parser.add_argument(
+        "--exclude-groups",
+        default=None,
+        help="Bu dosyadaki video grup anahtarlarini atla (olay testi holdout'u)",
+    )
+    parser.add_argument("--seed", type=int, default=0)
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
+    args.rng = random.Random(args.seed)
+    args.exclude_keys = set()
+    if args.exclude_groups:
+        args.exclude_keys = {
+            ln.strip() for ln in Path(args.exclude_groups).read_text().splitlines()
+            if ln.strip() and not ln.startswith("#")
+        }
     out = Path(args.out)
     out_images = out / "images"
     out_labels = out / "labels"

@@ -400,6 +400,7 @@ def build_weapon_detector(
         enabled_cameras=weapon_config.enabled_cameras,
         posture=posture,
         posture_score_boost=posture_cfg.score_boost,
+        min_crop_px=weapon_config.min_crop_px,
     )
 
 

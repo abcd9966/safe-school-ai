@@ -19,7 +19,7 @@ body-pose skeletons (not faces), and alerts a human operator, who confirms every
 | Restricted-zone entry (`INTRUSION`) | foot point inside a polygon + time schedule | demo: 100% |
 | Fight (`FIGHT`) | close people + fast wrists + duration, then a learned skeleton-sequence verifier | RWF-2000 held-out 400 videos: recall 71.0% / precision 87.7% / false alarms 10.0% (rules alone: 36%) |
 | Crowd, panic, climbing, vehicle, unattended bag | zone counts, motion, COCO objects | code + tests; real-video evaluation pending |
-| Weapon, smoke/fire | separate trained models | **off by default**; weapon: 142 false alarms/hour on unseen real CCTV (200 RWF-2000 non-fight videos), so it stays off until event-level targets pass |
+| Weapon, smoke/fire | separate trained models | **off by default**. Weapon: the first model gave 142 false alarms/hour on unseen real CCTV. After retraining with video hard negatives (v4): 0 false alarms in 125 min of school footage from 5 cameras not used in training, 11/hour on RWF-2000 non-fight videos, but 12/hour at a lobby snack counter (outside its intended use: it will only be switched on for entrance cameras); 13/13 armed held-out events caught (same site as training, optimistic). Target is ≤1 per camera per day, so it stays off |
 
 Speed (end to end, 640×480, nano pose model): **12.1 FPS on a laptop CPU**, 49.8 FPS on an RTX 3050 laptop GPU.
 
@@ -54,7 +54,7 @@ python scripts/create_user.py --db data/db/demo.db --username admin1 --api-key c
 python scripts/run_pipeline.py --source data/samples/fall.mp4 --config configs/demo.yaml --db data/db/demo.db --stream-port 8090
 SAFESCHOOL_DB=data/db/demo.db uvicorn safeschool.api.main:app_factory --factory   # PowerShell: $env:SAFESCHOOL_DB="data/db/demo.db"; uvicorn ...
 # open http://localhost:8000/console/ and sign in with the API key
-pytest                                                   # 498 tests
+pytest                                                   # 511 tests
 ```
 
 Docker: `docker compose up` (API, console, settings panel and Caddy with local TLS; the
@@ -80,12 +80,14 @@ Okul bahçesi kameraları için gizlilik odaklı, karar destek amaçlı bir erke
 prototipi. Mimari, kapsam ve gizlilik/etik kuralları için `CLAUDE.md`'ye bakın.
 
 > **Durum:** Faz 0–10 + Bölüm 12.1'in tamamı (`VEHICLE`, `CLIMB`, `PANIC`,
-> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 498 test geçiyor, ruff temiz.
+> `UNATTENDED`, `SMOKE_FIRE`) tamamlandı; 511 test geçiyor, ruff temiz.
 > Silah ve duman/alev için **eğitilmiş modeller var** ama ikisi de
-> **varsayılan olarak kapalı**. WEAPON (`runs/weapon_crop_full/best.pt`) el
-> kırpıntısı düzeyinde eşik 0,36'da recall %86,0 / yanlış alarm %4,7 verdi (bölme video
-> karelerini sızdırdığı için iyimser), ama eğitimde görmediği gerçek CCTV'de (RWF-2000
-> kavgasız 200 video) **saatte 142 yanlış alarm** verdi;
+> **varsayılan olarak kapalı**. WEAPON'ın ilk modeli eğitimde görmediği gerçek CCTV'de
+> (RWF-2000 kavgasız 200 video) **saatte 142 yanlış alarm** verdi. Video zor negatifleriyle
+> yeniden eğitilen v4 (`runs/weapon_crop_v4_e5.pt`, eşik 0,6): 5 okul kamerasının
+> eğitimde kullanılmamış 125 dk'lık görüntüsünde 0, RWF'de saatte 11, lobi atıştırmalık tezgâhında saatte 12
+> yanlış alarm; holdout silahlı 13 olayın 13'ü (eğitimle aynı site, iyimser). Hedef
+> kamera başına günde ≤ 1;
 > SMOKE_FIRE (`runs/smoke_fire/smoke_fire_m_v2/weights/best.pt`) FASDD_CV test
 > görüntülerinde eşik 0,40'ta recall %97 / yanlış alarm %0,5 verdi. Olay
 > düzeyindeki (gerçek video, zor negatif) testler yapılana kadar açılmazlar.
@@ -306,10 +308,15 @@ olarak yazılır.
 Kod hazır (`vision/hand_crops.py`, `vision/weapon_detector.py`,
 `analysis/detectors/weapon.py`) ama `configs/default.yaml`'da
 `detectors.weapon.model_weights: null` ve `enabled_cameras: []` olduğu için
-**çalışma zamanında devre dışıdır**. Kırpıntı düzeyinde hedefi tutturan bir model
-var (`runs/weapon_crop_full/best.pt`, eşik 0,36: recall %86,0 / yanlış alarm %4,7),
-ancak olay düzeyinde hedefi tutmuyor: `scripts/evaluate_weapon_negative_videos.py` ile
-RWF-2000 val NonFight'ta (200 video, 16,4 dk) saatte 142 yanlış alarm (hedef ≤1/kamera-gün).
+**çalışma zamanında devre dışıdır**. İlk model (`runs/weapon_crop_full/best.pt`)
+`scripts/evaluate_weapon_negative_videos.py` ile RWF-2000 val NonFight'ta (200 video,
+16,4 dk) saatte 142 yanlış alarm verdi. Video zor negatifleri
+(`scripts/mine_video_hard_negatives.py`), düşük çözünürlüklü kopyalar, video bazlı
+sızıntısız bölme ve `detectors.weapon.min_crop_px` kapısıyla yeniden eğitilen v4
+(`runs/weapon_crop_v4_e5.pt`, eşik 0,6): RWF'de saatte 11, 5 MEVA okul kamerasının
+eğitimde kullanılmamış 125 dk'lık görüntüsünde 0, lobi tezgâhında saatte 12 yanlış alarm; holdout silahlı
+olaylarda 13/13 (`scripts/evaluate_weapon_positive_videos.py`, ortanca gecikme 1,45 sn).
+Modül yalnızca giriş kameralarında açılacak; lobi sonucu hedef dışı ortamdır ama ayrıca raporlanır. Ayrıntı ve tablo: CLAUDE.md Bölüm 2.1. Hedef ≤ 1/kamera-gün.
 CLAUDE.md Bölüm 2.1'deki olay düzeyi hedefler tutmadan açılmaz. Destekleyici duruş sinyali
 (`detectors.weapon.posture`): kol öne uzatılıp sabit tutuluyorsa mevcut bir
 tespitin skoru artar; tespit yoksa tek başına hiçbir zaman uyarı üretmez. Açmak için:

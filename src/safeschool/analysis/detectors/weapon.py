@@ -35,6 +35,7 @@ class WeaponDetector:
         enabled_cameras: Sequence[str],
         posture: ArmPostureTracker | None = None,
         posture_score_boost: float = 0.0,
+        min_crop_px: int = 0,
     ) -> None:
         self._detector = detector
         self._crop_size_ratio = crop_size_ratio
@@ -42,6 +43,7 @@ class WeaponDetector:
         self._enabled_cameras = frozenset(enabled_cameras)
         self._posture = posture
         self._posture_score_boost = posture_score_boost
+        self._min_crop_px = min_crop_px
 
     def evaluate_frame(
         self,
@@ -67,6 +69,10 @@ class WeaponDetector:
             for crop in extract_hand_crops(
                 obs, frame_image, self._crop_size_ratio, self._min_confidence
             ):
+                # Kucuk kirpintida silah ayirt edilemez; yanlis alarmlarin
+                # cogu buradan gelir (uzak kisi, bulanik el). Bkz. min_crop_px.
+                if min(crop.x2 - crop.x1, crop.y2 - crop.y1) < self._min_crop_px:
+                    continue
                 for detection in self._detector.detect(crop.image):
                     if detection.confidence > best_confidence:
                         best_label = detection.label

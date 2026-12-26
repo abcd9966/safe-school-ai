@@ -1,0 +1,10 @@
+# WEAPON olay duzeyi recall testi icin ayrilmis silahli video bolumleri (CCTV mock attack).
+# scripts/split_handcrop_dataset.py --holdout ile egitime ve val'e GIRMEZ;
+# scripts/mine_hand_crop_dataset.py --exclude-groups ile madencilikte atlanir.
+# Satirlar scripts/split_handcrop_dataset.py:video_group_key ciktisidir.
+cam:Cam1-From09-23-00To10-03-25_Segment_0_x264
+cam:Cam1-From09-23-00To10-03-25_Segment_4_x264
+cam:Cam5-From09-30-04To09-30-42-Guns_x264
+cam:Cam5-From09-47-49To09-48-30_x264
+cam:Cam7-From09-05-50To10-09-24_Segment_9_x264
+cam:Cam7-From09-05-50To10-09-24_Segment_10_x264

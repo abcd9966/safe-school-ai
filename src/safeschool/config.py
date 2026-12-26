@@ -162,6 +162,11 @@ class WeaponDetectorConfig(BaseModel):
     # El kirpintisi boyutu, kisinin bbox yuksekligine gore normalize edilir
     # (CLAUDE.md: "bilek cevresi, kisi boyuna gore normalize").
     crop_size_ratio: float = Field(default=0.5, gt=0)
+    # Kenari bu kadar pikselden kisa el kirpintisi modele verilmez. Uzak
+    # kisilerin 20-60 px'lik kirpintilarinda silah ayirt edilemez ve olay duzeyi
+    # testte yanlis alarmlarin yarisi bunlardan geldi; silahli olaylardaki
+    # kirpintilar 82 px ve ustuydu. Silah modulu giris kamerasi (yakin gecis) icindir.
+    min_crop_px: int = Field(default=64, ge=0)
     # ROI modeli her pose karesinde calismak zorunda degildir. Atlanan
     # karelerde analiz katmani son sonucu kisa sureli cache'ler.
     interval_s: float = Field(default=0.1, ge=0)

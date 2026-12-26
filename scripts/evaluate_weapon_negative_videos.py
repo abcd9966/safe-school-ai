@@ -31,8 +31,24 @@ from safeschool.pipeline import Pipeline
 _VIDEO_SUFFIXES = {".avi", ".mp4", ".mov", ".mkv"}
 
 
+def apply_overrides(raw: dict, overrides: list[str]) -> None:
+    """`a.b.c=deger` bicimindeki ayarlari (deger YAML olarak) config sozlugune yazar."""
+    for item in overrides:
+        dotted, _, value = item.partition("=")
+        node = raw
+        *parents, leaf = dotted.split(".")
+        for key in parents:
+            node = node.setdefault(key, {})
+        node[leaf] = yaml.safe_load(value)
+
+
 def write_eval_config(
-    base: Path, out: Path, weights: str, conf: float, max_fps: int
+    base: Path,
+    out: Path,
+    weights: str,
+    conf: float,
+    max_fps: int,
+    overrides: list[str] | None = None,
 ) -> tuple[Path, str]:
     raw = yaml.safe_load(base.read_text(encoding="utf-8"))
     camera_id = raw["sources"][0]["id"]
@@ -41,6 +57,7 @@ def write_eval_config(
     weapon["model_weights"] = weights
     weapon["conf"] = conf
     weapon["enabled_cameras"] = [camera_id]
+    apply_overrides(raw, overrides or [])
     path = out / "weapon_eval.yaml"
     path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return path, camera_id
@@ -50,7 +67,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--weights", required=True)
     parser.add_argument("--conf", type=float, default=0.36)
-    parser.add_argument("--videos", nargs="+", required=True, help="video klasorleri")
+    parser.add_argument("--videos", nargs="+", default=[], help="video klasorleri")
+    parser.add_argument(
+        "--video-list", default=None, help="Satir basina bir video yolu (or. dev_videos.txt)"
+    )
+    parser.add_argument(
+        "--set", action="append", default=[], dest="overrides",
+        help="Config ayari, or. alerts.per_type.WEAPON={confirm_k: 4, confirm_n: 6}",
+    )
     parser.add_argument("--output", default="outputs/weapon_neg")
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--max-fps", type=int, default=15)
@@ -60,12 +84,18 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     setup_logging("WARNING")
     config_path, camera_id = write_eval_config(
-        Path(args.config), out, args.weights, args.conf, args.max_fps
+        Path(args.config), out, args.weights, args.conf, args.max_fps, args.overrides
     )
     config = load_config(str(config_path))
     videos = sorted(
         v for d in args.videos for v in Path(d).iterdir() if v.suffix.lower() in _VIDEO_SUFFIXES
     )
+    if args.video_list:
+        videos += [
+            Path(ln.strip()) for ln in Path(args.video_list).read_text().splitlines() if ln.strip()
+        ]
+    if not videos:
+        raise SystemExit("Video yok: --videos veya --video-list verin")
 
     per_video = out / "per_video.csv"
     done: set[str] = set()

@@ -120,6 +120,8 @@ detectors:
     model_weights: null
     conf: 0.5
     crop_size_ratio: 0.5
+    # Kenari bundan kisa el kirpintisi (uzak kisi) silah modeline verilmez.
+    min_crop_px: 64
     interval_s: 0.1
     enabled_cameras: []
     # Destekleyici durus sinyali (Bolum 2.1, madde 4): kol one uzatilip sabit

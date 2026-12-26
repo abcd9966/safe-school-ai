@@ -157,3 +157,34 @@ def test_multiple_people_only_one_with_weapon() -> None:
 
     assert len(candidates) == 1
     assert candidates[0].track_ids == (2,)
+
+
+def test_crops_smaller_than_min_crop_px_are_not_sent_to_model() -> None:
+    # bbox yuksekligi 100 px, crop_size_ratio 0.5 -> 50 px'lik kirpintilar.
+    fake = _FakeWeaponDetector([[WeaponDetection(label="handgun", confidence=0.9)]] * 2)
+    detector = WeaponDetector(
+        detector=fake,
+        crop_size_ratio=0.5,
+        keypoint_conf_threshold=MIN_CONF,
+        enabled_cameras=["bahce_1"],
+        min_crop_px=64,
+    )
+
+    assert _evaluate(detector, [_make_observation(track_id=1)]) == []
+    assert fake.calls == []
+
+
+def test_crops_at_least_min_crop_px_are_evaluated() -> None:
+    fake = _FakeWeaponDetector([[WeaponDetection(label="handgun", confidence=0.9)]])
+    detector = WeaponDetector(
+        detector=fake,
+        crop_size_ratio=0.5,
+        keypoint_conf_threshold=MIN_CONF,
+        enabled_cameras=["bahce_1"],
+        min_crop_px=50,
+    )
+
+    candidates = _evaluate(detector, [_make_observation(track_id=1)])
+
+    assert len(candidates) == 1
+    assert candidates[0].event_type == EventType.WEAPON
